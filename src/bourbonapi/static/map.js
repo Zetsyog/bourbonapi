@@ -56,10 +56,15 @@
   }
 
   function tooltip(p, seat) {
-    let html = `<strong>${place(p)}</strong>`;
+    const html = `<strong>${place(p)}</strong>`;
     if (!seat) return html + `<br><span class="pos pos-vacant">${LABELS.vacant}</span>`;
+    return html + "<br>" + describe(seat);
+  }
+
+  // The deputy of a seat, their group and how they voted, as HTML.
+  function describe(seat) {
     const d = seat.deputy;
-    html += `<br>${esc(d.first_name)} ${esc(d.last_name)}`;
+    let html = `${esc(d.first_name)} ${esc(d.last_name)}`;
     if (seat.group) {
       const g = seat.group;
       html += ` <span class="badge" style="--group-color: ${esc(g.color || "#888")}">` +
@@ -190,7 +195,7 @@
       }
     }
 
-    update(JSON.parse(wrap.querySelector(".vote-map-seats").textContent));
+    update(JSON.parse(document.querySelector(".vote-map-seats").textContent));
     return { update };
   }
 
@@ -207,5 +212,5 @@
     wrap.voteMap.catch(() => {});
   }
 
-  window.VoteMap = { esc, LABELS };
+  window.VoteMap = { esc, LABELS, place, describe };
 })();

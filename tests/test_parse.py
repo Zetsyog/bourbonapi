@@ -32,6 +32,9 @@ def test_parse_actor_reads_seats_and_groups():
     assert actor.deputy.birth_date == date(1980, 1, 1)
     [mandate] = actor.mandates
     assert (mandate.department, mandate.department_code, mandate.constituency) == ("Nord", "59", 3)
+    assert mandate.hemicycle_seat == 420
+    # Older mandates can have no seat number.
+    assert parse_actor(ACTEURS[2], "17").mandates[0].hemicycle_seat is None
     assert [(m.group_id, m.date_end) for m in actor.memberships] == [
         ("PO10", date(2025, 1, 31)),
         ("PO20", None),

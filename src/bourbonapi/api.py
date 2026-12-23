@@ -6,7 +6,7 @@ from typing import Annotated, Generic, Literal, TypeVar
 
 import psycopg
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from . import queries
 from .config import DATA_LICENSE, SOURCE
@@ -75,6 +75,7 @@ class MandateOut(BaseModel):
     constituency: int | None
     cause_start: str | None
     cause_end: str | None
+    hemicycle_seat: int | None = Field(None, description="Seat number in the hemicycle")
 
 
 class MembershipOut(BaseModel):
@@ -187,6 +188,7 @@ class ScrutinSeat(BaseModel):
     department: str | None
     department_code: str
     constituency: int
+    hemicycle_seat: int | None = Field(None, description="Seat number in the hemicycle")
     deputy: DeputyRef
     group: GroupRef | None
     position: Literal["pour", "contre", "abstention", "non_votant", "absent"]

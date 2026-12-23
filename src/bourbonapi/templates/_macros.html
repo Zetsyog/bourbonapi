@@ -63,12 +63,16 @@
   {%- endif -%}
 {%- endmacro %}
 
+{# The seats of a scrutin, read by static/map.js and static/hemicycle.js. Once per page. #}
+{% macro seats_json(seats) -%}
+  <script type="application/json" class="vote-map-seats">{{ seats | tojson }}</script>
+{%- endmacro %}
+
 {# Map of the circonscriptions, colored by how their deputy voted. Drawn by static/map.js. #}
 {% macro vote_map(seats, counts, geo_url, full=false) -%}
   <div class="vote-map-wrap">
     <div class="vote-map{% if full %} vote-map-full{% endif %}" data-geo="{{ geo_url }}"
          role="img" aria-label="Carte des circonscriptions selon le vote de leur député"></div>
-    <script type="application/json" class="vote-map-seats">{{ seats | tojson }}</script>
     <ul class="map-legend">
       {% for key, label in MAP_LEGEND.items() %}
       <li data-position="{{ key }}"{% if not counts[key] %} hidden{% endif %}><span class="swatch swatch-{{ key }}"></span>
@@ -77,5 +81,20 @@
     </ul>
     <noscript><p class="muted">La carte nécessite JavaScript. Les votes de chaque député
       figurent dans la liste des votes nominatifs.</p></noscript>
+  </div>
+{%- endmacro %}
+
+{# Schematic hemicycle: one dot per deputy, groups from left to right. Drawn by static/hemicycle.js. #}
+{% macro hemicycle() -%}
+  <div class="hemicycle-wrap" data-mode="group">
+    <fieldset class="hemicycle-toggle">
+      <legend class="visually-hidden">Couleur des sièges</legend>
+      <label><input type="radio" name="hemicycle-mode" value="group" checked> Par groupe</label>
+      <label><input type="radio" name="hemicycle-mode" value="vote"> Par vote</label>
+    </fieldset>
+    <div class="hemicycle"></div>
+    <ul class="map-legend hemicycle-legend hemicycle-legend-group"></ul>
+    <ul class="map-legend hemicycle-legend hemicycle-legend-vote"></ul>
+    <noscript><p class="muted">L'hémicycle nécessite JavaScript.</p></noscript>
   </div>
 {%- endmacro %}

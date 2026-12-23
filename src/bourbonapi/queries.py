@@ -123,7 +123,7 @@ def get_deputy(conn: psycopg.Connection, deputy_id: str) -> dict | None:
     deputy["mandates"] = conn.execute(
         """
         SELECT id, date_start, date_end, department, department_code, constituency,
-               cause_start, cause_end
+               cause_start, cause_end, hemicycle_seat
         FROM mandates WHERE deputy_id = %s ORDER BY date_start
         """,
         (deputy_id,),
@@ -508,7 +508,8 @@ def scrutin_seats(conn: psycopg.Connection, scrutin_id: str) -> list[dict] | Non
         -- deputy who voted, else the newer one.
         seat AS (
             SELECT DISTINCT ON (m.department_code, m.constituency)
-                   m.department, m.department_code, m.constituency, m.deputy_id
+                   m.department, m.department_code, m.constituency, m.deputy_id,
+                   m.hemicycle_seat
             FROM mandates m
             CROSS JOIN s
             LEFT JOIN votes v ON v.scrutin_id = s.id AND v.deputy_id = m.deputy_id
@@ -517,7 +518,7 @@ def scrutin_seats(conn: psycopg.Connection, scrutin_id: str) -> list[dict] | Non
             ORDER BY m.department_code, m.constituency,
                      (v.deputy_id IS NOT NULL) DESC, m.date_start DESC
         )
-        SELECT seat.department, seat.department_code, seat.constituency,
+        SELECT seat.department, seat.department_code, seat.constituency, seat.hemicycle_seat,
                d.id, d.civility, d.first_name, d.last_name,
                g.id AS group_id, g.name AS group_name, g.short_name AS group_short_name,
                g.color AS group_color,
@@ -546,6 +547,7 @@ def scrutin_seats(conn: psycopg.Connection, scrutin_id: str) -> list[dict] | Non
             "department": r["department"],
             "department_code": r["department_code"],
             "constituency": r["constituency"],
+            "hemicycle_seat": r["hemicycle_seat"],
             "deputy": {
                 "id": r["id"],
                 "civility": r["civility"],

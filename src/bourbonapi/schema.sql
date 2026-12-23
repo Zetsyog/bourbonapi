@@ -45,8 +45,11 @@ CREATE TABLE IF NOT EXISTS mandates (
     department_code text,
     constituency    integer,
     cause_start     text,
-    cause_end       text
+    cause_end       text,
+    -- Seat number in the hemicycle (placeHemicycle), the latest known for the mandate.
+    hemicycle_seat  integer
 );
+ALTER TABLE mandates ADD COLUMN IF NOT EXISTS hemicycle_seat integer;
 CREATE INDEX IF NOT EXISTS mandates_deputy_idx ON mandates (deputy_id);
 
 -- Membership of a political group over time.

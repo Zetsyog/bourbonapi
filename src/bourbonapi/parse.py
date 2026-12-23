@@ -55,6 +55,7 @@ class Mandate:
     constituency: int | None
     cause_start: str | None
     cause_end: str | None
+    hemicycle_seat: int | None = None
 
 
 @dataclass(frozen=True)
@@ -215,6 +216,7 @@ def parse_actor(doc: dict, legislature: str) -> ActorData | None:
                 constituency=to_int(place.get("numCirco")),
                 cause_start=text((m.get("election") or {}).get("causeMandat")),
                 cause_end=text((m.get("mandature") or {}).get("causeFin")),
+                hemicycle_seat=to_int((m.get("mandature") or {}).get("placeHemicycle")),
             )
         )
 

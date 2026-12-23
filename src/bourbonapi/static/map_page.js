@@ -14,6 +14,7 @@
   const head = page.querySelector(".map-head");
   const wrap = page.querySelector(".vote-map-wrap");
   const mapEl = wrap.querySelector(".vote-map");
+  const hemicycleWrap = page.querySelector(".hemicycle-wrap");
   const pageSize = Number(page.dataset.pageSize);
   const dateFormat = new Intl.DateTimeFormat("fr-FR", {
     day: "numeric",
@@ -123,6 +124,7 @@
       neighbors = { prev: data.prev, next: data.next };
       form.elements.scrutin.value = current;
       map.update(data.seats, data.counts);
+      hemicycleWrap?.hemicycle?.update(data.seats);
       renderHead(data.scrutin);
       highlight();
       document.title = `Carte · ${capitalize(data.scrutin.title)} · BourbonAPI`;

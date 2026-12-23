@@ -1,6 +1,6 @@
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
 {% extends "base.html" %}
-{% from "_macros.html" import group_badge, position, result, bar, correction, vote_map %}
+{% from "_macros.html" import group_badge, position, result, bar, correction, vote_map, seats_json, hemicycle %}
 {% block title %}Scrutin n° {{ s.number }} · {% endblock %}
 {% block head %}{% include "_map_head.html" %}{% endblock %}
 {% block content %}
@@ -46,6 +46,12 @@
     {% endfor %}
   </tbody>
 </table>
+
+{{ seats_json(seats) }}
+<h2>Hémicycle</h2>
+<p class="muted">Un point par député, les groupes de la gauche vers la droite de l'hémicycle.
+  Représentation schématique : les places ne sont pas les sièges réels.</p>
+{{ hemicycle() }}
 
 <h2>Carte</h2>
 <p class="muted">Vote du député de chaque circonscription.

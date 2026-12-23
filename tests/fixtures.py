@@ -99,7 +99,7 @@ def acteur(uid, prenom, nom, mandats, civ="M."):
     }
 
 
-def seat(uid, start, end=None, legislature="17", dep="Gironde", num="33", circo="1"):
+def seat(uid, start, end=None, legislature="17", dep="Gironde", num="33", circo="1", place=None):
     return {
         "uid": uid,
         "legislature": legislature,
@@ -112,7 +112,7 @@ def seat(uid, start, end=None, legislature="17", dep="Gironde", num="33", circo=
             "lieu": {"departement": dep, "numDepartement": num, "numCirco": circo},
             "causeMandat": "élections générales",
         },
-        "mandature": {"causeFin": None},
+        "mandature": {"causeFin": None, "placeHemicycle": place},
     }
 
 
@@ -148,7 +148,7 @@ ACTEURS = [
         "Alice",
         "Martin",
         [
-            seat("PM1", "2024-07-08"),
+            seat("PM1", "2024-07-08", place="012"),
             membership("PM11", "PO10", "2024-07-18"),
         ],
         civ="Mme",
@@ -158,7 +158,7 @@ ACTEURS = [
         "Bruno",
         "Élie",
         [
-            seat("PM2", "2024-07-08", dep="Nord", num="59", circo="3"),
+            seat("PM2", "2024-07-08", dep="Nord", num="59", circo="3", place="420"),
             membership("PM21", "PO10", "2024-07-18", "2025-01-31"),
             membership("PM22", "PO20", "2025-02-01"),
         ],

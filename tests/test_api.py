@@ -188,6 +188,7 @@ def test_scrutin_circonscriptions(client):
     assert vt2["59-03"]["correction"] == {"intended_position": "pour", "kind": "mise_au_point"}
 
     assert seats("VT3")["33-01"]["cause"] == "PSE"
+    assert (vt1["33-01"]["hemicycle_seat"], vt1["2A-01"]["hemicycle_seat"]) == (12, None)
     assert client.get("/api/v1/scrutins/NOPE/circonscriptions").status_code == 404
 
 
@@ -258,3 +259,11 @@ def test_map_page_data_and_neighbors(client):
     assert (solemn["prev"], solemn["next"]) == (None, None)
     assert data(scrutin="VT3", q="énergie")["prev"] == "VT1"
     assert client.get("/carte/donnees", params={"scrutin": "NOPE"}).status_code == 404
+
+
+def test_scrutin_and_map_pages_show_the_hemicycle(client):
+    for url in ("/scrutins/VT1", "/carte?scrutin=VT1"):
+        html = client.get(url).text
+        assert 'class="hemicycle-wrap"' in html
+        assert html.count('class="vote-map-seats"') == 1
+        assert '"hemicycle_seat": 12' in html
