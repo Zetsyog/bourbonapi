@@ -135,7 +135,8 @@ def test_web_pages_render(client):
         "/scrutins?q=budget&type=SPS",
         "/scrutins?dossier=DLR1",
         "/scrutins/VT2",
-        "/scrutins/VT2/carte",
+        "/carte",
+        "/carte?scrutin=VT1&q=énergie&type=SPO",
         "/deputes",
         "/deputes?all=true",
         "/deputes/PA2",
@@ -150,7 +151,7 @@ def test_web_pages_render(client):
         assert "code source" in r.text, path
     assert "souhaitait voter : pour" in client.get("/scrutins/VT2").text
     assert client.get("/scrutins/NOPE").status_code == 404
-    assert client.get("/scrutins/NOPE/carte").status_code == 404
+    assert client.get("/carte?scrutin=NOPE").status_code == 404
     assert 'class="vote-map"' in client.get("/scrutins/VT2").text
 
 
@@ -231,3 +232,29 @@ def test_map_has_every_circonscription():
     assert len(set(keys)) == 577
     assert all(re.fullmatch(r"(\d\d|2[AB]|\d\d\d)-\d\d", k) for k in keys)
     assert {seat_key("2A", 1), seat_key("099", 11), seat_key("75", 18)} <= set(keys)
+
+
+def test_map_page_defaults_to_latest_scrutin(client):
+    html = client.get("/carte").text
+    assert 'name="scrutin" value="VT3"' in html
+    assert '<a href="/carte">Carte</a>' in html
+    r = client.get("/scrutins/VT2/carte", follow_redirects=False)
+    assert r.status_code == 301
+    assert r.headers["location"] == "/carte?scrutin=VT2"
+
+
+def test_map_page_data_and_neighbors(client):
+    def data(**params):
+        return client.get("/carte/donnees", params=params).json()
+
+    vt2 = data(scrutin="VT2")
+    assert (vt2["prev"], vt2["next"]) == ("VT1", "VT3")
+    assert vt2["scrutin"]["date_fr"] == "6 mars 2025"
+    assert {s["key"] for s in vt2["seats"]} == {"33-01", "59-03"}
+    assert vt2["counts"]["vacant"] == 575
+
+    # Previous/next follow the filters of the list.
+    solemn = data(scrutin="VT2", type="SPS")
+    assert (solemn["prev"], solemn["next"]) == (None, None)
+    assert data(scrutin="VT3", q="énergie")["prev"] == "VT1"
+    assert client.get("/carte/donnees", params={"scrutin": "NOPE"}).status_code == 404

@@ -7,7 +7,7 @@ from typing import Annotated
 from urllib.parse import urlencode
 
 from fastapi import APIRouter, HTTPException, Query, Request
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 
 from . import queries
@@ -176,14 +176,90 @@ def scrutin(request: Request, conn: Conn, scrutin_id: str):
 
 
 @router.get("/scrutins/{scrutin_id}/carte")
-def scrutin_map(request: Request, conn: Conn, scrutin_id: str):
-    data = conn.execute(
-        "SELECT id, number, date, type_code, result, title FROM scrutins WHERE id = %s",
+def scrutin_map(scrutin_id: str):
+    return RedirectResponse("/carte?" + urlencode({"scrutin": scrutin_id}), status_code=301)
+
+
+SCRUTIN_TYPES = ("SPO", "SPS", "MOC")
+RESULTS = ("adopté", "rejeté")
+
+
+def map_filters(q: str | None, type: str | None, result: str | None) -> dict:
+    """The list filters of the map page, with unknown values dropped."""
+    return {
+        "q": (q or "").strip() or None,
+        "type_code": type if type in SCRUTIN_TYPES else None,
+        "result": result if result in RESULTS else None,
+    }
+
+
+def map_scrutin(conn, scrutin_id: str | None, filters: dict) -> dict:
+    """The scrutin shown on the map page, its seats and its previous/next links."""
+    scrutin_id = scrutin_id or queries.latest_scrutin_id(conn)
+    s = conn.execute(
+        """
+        SELECT id, number, date, type_code, result, title, pour, contre, abstentions, votants
+        FROM scrutins WHERE id = %s
+        """,
         (scrutin_id,),
     ).fetchone()
-    if data is None:
+    if s is None:
         raise HTTPException(404)
-    return render(request, conn, "scrutin_map.html", s=data, **map_context(conn, data))
+    s["date_fr"] = format_date(s["date"])
+    s["type_label"] = TYPE_LABELS.get(s["type_code"], s["type_code"])
+    return {
+        "scrutin": s,
+        **map_context(conn, s),
+        **queries.scrutin_neighbors(conn, s["id"], **filters),
+    }
+
+
+@router.get("/carte")
+def vote_map_page(
+    request: Request,
+    conn: Conn,
+    scrutin: str | None = None,
+    q: str | None = None,
+    type: str | None = None,
+    result: str | None = None,
+):
+    filters = map_filters(q, type, result)
+    data = map_scrutin(conn, scrutin, filters)
+    total, rows = queries.list_scrutins(conn, **filters, limit=PAGE_SIZE)
+    query = {"q": filters["q"], "type": filters["type_code"], "result": filters["result"]}
+    return render(
+        request,
+        conn,
+        "map.html",
+        **data,
+        s=data["scrutin"],
+        scrutins=rows,
+        total=total,
+        page_size=PAGE_SIZE,
+        q=filters["q"] or "",
+        type=filters["type_code"] or "",
+        result=filters["result"] or "",
+        filter_query=urlencode({k: v for k, v in query.items() if v}),
+    )
+
+
+@router.get("/carte/donnees", response_class=JSONResponse)
+def vote_map_data(
+    conn: Conn,
+    scrutin: str,
+    q: str | None = None,
+    type: str | None = None,
+    result: str | None = None,
+):
+    """What the map page's script needs to show another scrutin."""
+    data = map_scrutin(conn, scrutin, map_filters(q, type, result))
+    return {
+        "scrutin": data["scrutin"],
+        "seats": data["seats"],
+        "counts": data["seat_counts"],
+        "prev": data["prev"],
+        "next": data["next"],
+    }
 
 
 def map_context(conn, scrutin: dict) -> dict:

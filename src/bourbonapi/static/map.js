@@ -83,12 +83,13 @@
     });
   }
 
+  // Draws the map in wrap (a .vote-map-wrap) and returns { update(seats, counts) }.
   function draw(wrap, geo) {
     const el = wrap.querySelector(".vote-map");
-    const seats = JSON.parse(wrap.querySelector(".vote-map-seats").textContent);
-    const byKey = new Map(seats.map((s) => [s.key, s]));
+    let byKey = new Map();
     const c = colors();
     const full = el.classList.contains("vote-map-full");
+    const positionOf = (key) => byKey.get(key)?.position ?? "vacant";
 
     const map = L.map(el, {
       crs: L.CRS.Simple,
@@ -98,7 +99,7 @@
     });
 
     const style = (f) => ({
-      fillColor: c[byKey.get(f.properties.key)?.position ?? "vacant"],
+      fillColor: c[positionOf(f.properties.key)],
       fillOpacity: 1,
       color: c.line,
       weight: f.properties.tile ? 1 : 0.6,
@@ -113,8 +114,7 @@
         const key = f.properties.key;
         if (!copies.has(key)) copies.set(key, []);
         copies.get(key).push(l);
-        const seat = byKey.get(key);
-        l.bindTooltip(tooltip(f.properties, seat), {
+        l.bindTooltip(() => tooltip(f.properties, byKey.get(key)), {
           sticky: true,
           direction: "top",
           className: "map-tooltip",
@@ -124,6 +124,7 @@
             copies.get(key).forEach((x) => x.setStyle({ color: c.hover, weight: 2 }).bringToFront()),
           mouseout: () => copies.get(key).forEach((x) => layer.resetStyle(x)),
           click: () => {
+            const seat = byKey.get(key);
             if (seat) window.location.href = `/deputes/${encodeURIComponent(seat.deputy.id)}`;
           },
         });
@@ -132,10 +133,14 @@
 
     // The map needs a view before anything is added to it.
     const bounds = layer.getBounds();
-    map.fitBounds(bounds, { padding: [8, 8] });
-    map.setMinZoom(map.getZoom() - 1);
-    map.setMaxZoom(map.getZoom() + 5);
     map.setMaxBounds(bounds.pad(0.25));
+    function fit() {
+      map.setMinZoom(-Infinity);
+      map.fitBounds(bounds, { padding: [8, 8], animate: false });
+      map.setMinZoom(map.getZoom() - 1);
+      map.setMaxZoom(map.getZoom() + 5);
+    }
+    fit();
     layer.addTo(map);
 
     for (const { title, box } of geo.layout.frames) {
@@ -151,25 +156,56 @@
     for (const { title, x, y } of geo.layout.titles) {
       label([y, x], title, "map-label map-label-bare").addTo(map);
     }
+    const tileLabels = [];
     for (const f of geo.features) {
       if (!f.properties.tile) continue;
       const [[x0, y0], , [x1, y1]] = f.geometry.coordinates[0];
-      const position = byKey.get(f.properties.key)?.position ?? "vacant";
-      const light = position === "absent" || position === "vacant";
-      const className = `map-tile-label${light ? " map-tile-label-light" : ""}`;
-      label([(y0 + y1) / 2, (x0 + x1) / 2], f.properties.tile, className).addTo(map);
+      const marker = label([(y0 + y1) / 2, (x0 + x1) / 2], f.properties.tile, "map-tile-label");
+      tileLabels.push([f.properties.key, marker.addTo(map)]);
     }
 
-    new ResizeObserver(() => map.invalidateSize()).observe(el);
+    // Fit the map again when its size changes, until the visitor zooms or pans.
+    let moved = false;
+    for (const type of ["pointerdown", "wheel", "keydown"]) {
+      el.addEventListener(type, () => (moved = true), { passive: true });
+    }
+    new ResizeObserver(() => {
+      map.invalidateSize({ animate: false });
+      if (!moved) fit();
+    }).observe(el);
+
+    function update(seats, counts) {
+      byKey = new Map(seats.map((s) => [s.key, s]));
+      layer.setStyle(style);
+      for (const [key, marker] of tileLabels) {
+        const light = ["absent", "vacant"].includes(positionOf(key));
+        marker.getElement()?.classList.toggle("map-tile-label-light", light);
+      }
+      if (counts) {
+        for (const item of wrap.querySelectorAll(".map-legend [data-position]")) {
+          const n = counts[item.dataset.position] ?? 0;
+          item.hidden = n === 0;
+          item.querySelector(".legend-count").textContent = n;
+        }
+      }
+    }
+
+    update(JSON.parse(wrap.querySelector(".vote-map-seats").textContent));
+    return { update };
   }
 
+  // Each map's instance, as a promise, for other scripts: await wrap.voteMap.
   for (const wrap of document.querySelectorAll(".vote-map-wrap")) {
     const url = wrap.querySelector(".vote-map").dataset.geo;
-    loadGeometry(url)
+    wrap.voteMap = loadGeometry(url)
       .then((geo) => draw(wrap, geo))
       .catch((err) => {
         console.error(err);
         wrap.querySelector(".vote-map").textContent = "La carte n'a pas pu être chargée.";
+        throw err;
       });
+    wrap.voteMap.catch(() => {});
   }
+
+  window.VoteMap = { esc, LABELS };
 })();

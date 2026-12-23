@@ -1,0 +1,77 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{% extends "base.html" %}
+{% from "_macros.html" import result as result_badge, bar, vote_map %}
+{% block title %}Carte des scrutins · {% endblock %}
+{% block head %}
+{% include "_map_head.html" %}
+<script defer src="{{ url_for('static', path='map_page.js') }}"></script>
+{% endblock %}
+
+{% macro step_link(direction, target, label) -%}
+  {%- if target -%}
+  <a class="step" data-step="{{ direction }}" data-id="{{ target }}"
+     href="/carte?scrutin={{ target | urlencode }}{% if filter_query %}&amp;{{ filter_query }}{% endif %}">{{ label }}</a>
+  {%- else -%}
+  <span class="step" data-step="{{ direction }}" aria-disabled="true">{{ label }}</span>
+  {%- endif -%}
+{%- endmacro %}
+
+{% block content %}
+<div class="map-page" data-total="{{ total }}" data-page-size="{{ page_size }}">
+  <aside class="map-sidebar">
+    <h1>Carte des scrutins</h1>
+    <form class="map-filters" action="/carte">
+      <input type="hidden" name="scrutin" value="{{ s.id }}">
+      <input type="search" name="q" value="{{ q }}" placeholder="Mots-clés" aria-label="Mots-clés">
+      <select name="type" aria-label="Type de scrutin">
+        <option value="">Tous les types</option>
+        {% for code in ['SPO', 'SPS', 'MOC'] %}
+        <option value="{{ code }}" {% if type == code %}selected{% endif %}>{{ code | vote_type }}</option>
+        {% endfor %}
+      </select>
+      <select name="result" aria-label="Résultat">
+        <option value="">Tous les résultats</option>
+        <option value="adopté" {% if result == 'adopté' %}selected{% endif %}>Adopté</option>
+        <option value="rejeté" {% if result == 'rejeté' %}selected{% endif %}>Rejeté</option>
+      </select>
+      <button>Filtrer</button>
+    </form>
+    <p class="count map-count">{{ total }} scrutin{{ 's' if total != 1 }}</p>
+    <ul class="map-list">
+      {% for row in scrutins %}
+      <li>
+        <a class="map-item" data-id="{{ row.id }}"
+           href="/carte?scrutin={{ row.id | urlencode }}{% if filter_query %}&amp;{{ filter_query }}{% endif %}"
+           {% if row.id == s.id %}aria-current="true"{% endif %}>
+          <span class="map-item-meta">{{ row.date | date_fr }} · n° {{ row.number }} · {{ result_badge(row.result) }}</span>
+          <span class="map-item-title">{{ row.title | capitalize }}</span>
+          {{ bar(row.pour, row.contre, row.abstentions) }}
+        </a>
+      </li>
+      {% endfor %}
+    </ul>
+    <button type="button" class="map-more"{% if total <= scrutins | length %} hidden{% endif %}>Plus de scrutins</button>
+  </aside>
+
+  <section class="map-main">
+    <div class="map-head">
+      <nav class="map-steps" aria-label="Scrutin précédent ou suivant">
+        {{ step_link("prev", prev, "← Précédent") }}
+        {{ step_link("next", next, "Suivant →") }}
+      </nav>
+      <h2 class="map-title"><a href="/scrutins/{{ s.id }}">{{ s.title | capitalize }}</a></h2>
+      <div class="scrutin-meta">
+        <span>{{ s.date_fr }}</span>
+        <span>n° {{ s.number }}</span>
+        <span>{{ s.type_label }}</span>
+        {{ result_badge(s.result) }}
+        <span>{{ s.pour }} pour · {{ s.contre }} contre · {{ s.abstentions }} abstentions</span>
+      </div>
+      {{ bar(s.pour, s.contre, s.abstentions) }}
+    </div>
+    {{ vote_map(seats, seat_counts, url_for('static', path='map/circonscriptions.json'), full=true) }}
+    <p class="muted map-hint">Survolez une circonscription pour voir son député, cliquez pour
+      ouvrir sa fiche. Touches ← → : scrutin précédent ou suivant.</p>
+  </section>
+</div>
+{% endblock %}

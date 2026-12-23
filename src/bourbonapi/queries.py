@@ -349,6 +349,34 @@ SCRUTIN_SUMMARY = (
 )
 
 
+def _scrutin_filters(
+    q: str | None = None,
+    date_from: date | None = None,
+    date_to: date | None = None,
+    type_code: str | None = None,
+    result: str | None = None,
+    dossier_id: str | None = None,
+) -> tuple[str, dict]:
+    """The WHERE conditions shared by the scrutin list and its previous/next links."""
+    sql = """
+        (%(q)s::text IS NULL OR search @@ websearch_to_tsquery('fr_unaccent', %(q)s::text))
+        AND (%(date_from)s::date IS NULL OR date >= %(date_from)s::date)
+        AND (%(date_to)s::date IS NULL OR date <= %(date_to)s::date)
+        AND (%(type_code)s::text IS NULL OR type_code = %(type_code)s::text)
+        AND (%(result)s::text IS NULL OR result = %(result)s::text)
+        AND (%(dossier_id)s::text IS NULL OR dossier_id = %(dossier_id)s::text)
+    """
+    params = {
+        "q": q or None,
+        "date_from": date_from,
+        "date_to": date_to,
+        "type_code": type_code or None,
+        "result": result or None,
+        "dossier_id": dossier_id or None,
+    }
+    return sql, params
+
+
 def list_scrutins(
     conn: psycopg.Connection,
     q: str | None = None,
@@ -360,31 +388,44 @@ def list_scrutins(
     limit: int = 50,
     offset: int = 0,
 ) -> tuple[int, list[dict]]:
+    where, params = _scrutin_filters(q, date_from, date_to, type_code, result, dossier_id)
     rows = conn.execute(
         f"""
         SELECT {", ".join(SCRUTIN_SUMMARY)}, count(*) OVER () AS total
         FROM scrutins
-        WHERE (%(q)s::text IS NULL OR search @@ websearch_to_tsquery('fr_unaccent', %(q)s::text))
-          AND (%(date_from)s::date IS NULL OR date >= %(date_from)s::date)
-          AND (%(date_to)s::date IS NULL OR date <= %(date_to)s::date)
-          AND (%(type_code)s::text IS NULL OR type_code = %(type_code)s::text)
-          AND (%(result)s::text IS NULL OR result = %(result)s::text)
-          AND (%(dossier_id)s::text IS NULL OR dossier_id = %(dossier_id)s::text)
+        WHERE {where}
         ORDER BY date DESC, number DESC
         LIMIT %(limit)s OFFSET %(offset)s
         """,
-        {
-            "q": q or None,
-            "date_from": date_from,
-            "date_to": date_to,
-            "type_code": type_code,
-            "result": result,
-            "dossier_id": dossier_id,
-            "limit": limit,
-            "offset": offset,
-        },
+        {**params, "limit": limit, "offset": offset},
     ).fetchall()
     return _split_total(rows)
+
+
+def latest_scrutin_id(conn: psycopg.Connection) -> str | None:
+    row = conn.execute("SELECT id FROM scrutins ORDER BY date DESC, number DESC LIMIT 1").fetchone()
+    return row["id"] if row else None
+
+
+def scrutin_neighbors(conn: psycopg.Connection, scrutin_id: str, **filters) -> dict:
+    """The closest older ("prev") and newer ("next") scrutins that match the filters."""
+    where, params = _scrutin_filters(**filters)
+    params["id"] = scrutin_id
+
+    def closest(op: str, order: str) -> str | None:
+        row = conn.execute(
+            f"""
+            SELECT id FROM scrutins
+            WHERE {where}
+              AND (date, number) {op} (SELECT date, number FROM scrutins WHERE id = %(id)s)
+            ORDER BY date {order}, number {order}
+            LIMIT 1
+            """,
+            params,
+        ).fetchone()
+        return row["id"] if row else None
+
+    return {"prev": closest("<", "DESC"), "next": closest(">", "ASC")}
 
 
 def get_scrutin(conn: psycopg.Connection, scrutin_id: str) -> dict | None:

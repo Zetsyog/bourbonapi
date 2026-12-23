@@ -158,12 +158,59 @@ summary { cursor: pointer; color: var(--accent); }
   border: 1px solid var(--line); border-radius: var(--radius);
   font: inherit;
 }
-/* The full-page map is wider than the text column. */
-.vote-map-wrap-full {
-  --map-width: min(100vw - 2rem, 1600px);
-  width: var(--map-width); margin-left: calc(50% - var(--map-width) / 2);
+.vote-map-full, .vote-map-full.leaflet-container { height: calc(100vh - 17rem); min-height: 420px; }
+.vote-map { transition: opacity 0.15s; }
+.vote-map.loading { opacity: 0.6; }
+
+/* Map page (/carte): list of scrutins beside the map, wider than the text column. */
+.map-page {
+  --page-width: min(100vw - 2rem, 1700px);
+  width: var(--page-width); margin-left: calc(50% - var(--page-width) / 2);
+  display: grid; grid-template-columns: 22rem minmax(0, 1fr); gap: 1.5rem;
 }
-.vote-map-full, .vote-map-full.leaflet-container { height: calc(100vh - 16rem); min-height: 420px; }
+.map-sidebar {
+  display: flex; flex-direction: column; min-height: 0;
+  position: sticky; top: 0.5rem; max-height: calc(100vh - 1rem);
+}
+.map-sidebar h1 { font-size: 1.3rem; margin: 0 0 0.5rem; }
+.map-filters { display: grid; grid-template-columns: 1fr 1fr; gap: 0.4rem; }
+.map-filters input[type="search"], .map-filters button { grid-column: 1 / -1; }
+.map-count { margin: 0.6rem 0 0.3rem; }
+.map-list {
+  list-style: none; padding: 0; margin: 0; overflow-y: auto; flex: 1;
+  border-top: 1px solid var(--line);
+}
+.map-item {
+  display: block; padding: 0.5rem 0.6rem; color: var(--fg);
+  border-bottom: 1px solid var(--line); border-left: 3px solid transparent;
+}
+.map-item:hover { text-decoration: none; background: color-mix(in srgb, var(--accent) 6%, transparent); }
+.map-item[aria-current="true"] {
+  border-left-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+.map-item-meta { display: block; font-size: 0.78rem; color: var(--muted); }
+.map-item-title {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2;
+  overflow: hidden; font-size: 0.9rem; line-height: 1.35;
+}
+.map-item .bar { height: 0.3rem; margin: 0.35rem 0 0; }
+.map-more { margin-top: 0.5rem; }
+.map-head h2 { font-size: 1.25rem; line-height: 1.3; margin: 0.4rem 0 0.3rem; }
+.map-head h2 a { color: var(--fg); }
+.map-steps { display: flex; justify-content: space-between; gap: 1rem; }
+.step {
+  padding: 0.3rem 0.7rem; border: 1px solid var(--line); border-radius: var(--radius);
+  font-size: 0.9rem;
+}
+.step:hover { text-decoration: none; border-color: var(--accent); }
+.step[aria-disabled="true"] { color: var(--muted); opacity: 0.5; }
+.map-hint { font-size: 0.85rem; margin-top: 0.4rem; }
+@media (max-width: 900px) {
+  .vote-map-full, .vote-map-full.leaflet-container { height: auto; min-height: 0; aspect-ratio: 16 / 10; }
+  .map-page { grid-template-columns: 1fr; }
+  .map-sidebar { order: 2; position: static; max-height: 32rem; }
+}
 .vote-map .leaflet-control-zoom a { background: var(--bg); color: var(--fg); border-color: var(--line); }
 .map-label span {
   position: absolute; left: 5px; top: 3px; white-space: nowrap;
@@ -196,3 +243,8 @@ summary { cursor: pointer; color: var(--accent); }
 .swatch-non_votant { background: var(--non-votant); }
 .swatch-absent { background: var(--absent); }
 .swatch-vacant { background: var(--vacant); }
+/* Labels do not fit on a small map. */
+.vote-map { container-type: inline-size; }
+@container (max-width: 600px) {
+  .vote-map .map-label, .vote-map .map-tile-label { display: none; }
+}
