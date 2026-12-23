@@ -1,0 +1,64 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Production stack: Postgres, the web server and the daily ingest.
+# Put POSTGRES_PASSWORD (and optionally BOURBONAPI_SOURCE_URL, PORT) in .env, then:
+#   docker compose up -d --build
+
+x-app-env: &app-env
+  DATABASE_URL: postgresql://bourbonapi:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db/bourbonapi
+  # Public link to the source code of this instance, shown in the footer (AGPL section 13).
+  BOURBONAPI_SOURCE_URL: ${BOURBONAPI_SOURCE_URL:-https://github.com/Zetsyog/bourbonapi}
+
+services:
+  db:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: bourbonapi
+      POSTGRES_USER: bourbonapi
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U bourbonapi -d bourbonapi"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  web:
+    build: .
+    image: bourbonapi
+    restart: unless-stopped
+    environment:
+      <<: *app-env
+      # Trust X-Forwarded-For/-Proto from the reverse proxy in front of the container.
+      FORWARDED_ALLOW_IPS: "*"
+    ports:
+      # Only reachable from the host: put a reverse proxy (TLS) in front.
+      - "127.0.0.1:${PORT:-8000}:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  ingest:
+    build: .
+    image: bourbonapi
+    restart: unless-stopped
+    # Loads the data on start, then every day (see docker/crontab).
+    entrypoint: ["sh", "-c", "bourbonapi ingest; exec supercronic /etc/bourbonapi/crontab"]
+    environment:
+      <<: *app-env
+      TZ: Europe/Paris
+    volumes:
+      - cache:/data
+    healthcheck:
+      disable: true
+    depends_on:
+      db:
+        condition: service_healthy
+      web:
+        condition: service_started
+
+volumes:
+  pgdata:
+  cache:

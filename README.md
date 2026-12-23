@@ -53,6 +53,32 @@ The map of the circonscriptions (`src/bourbonapi/static/map/circonscriptions.jso
 
 Settings (environment variables): `DATABASE_URL`, `BOURBONAPI_SOURCE_URL` (the public link to this instance's source code, shown in the footer, as the AGPL requires) and `BOURBONAPI_CACHE` (download folder, default `data/`).
 
+## Deployment (Docker)
+
+`docker-compose.yml` runs three services: Postgres 17 (`db`), the API and website (`web`), and `ingest`. `ingest` loads the data when it starts and then every day at 06:00, Paris time (see `docker/crontab`).
+
+```sh
+cat > .env <<'EOF'
+POSTGRES_PASSWORD=change-me
+# The public link to the code of this instance (required by the AGPL if you changed it)
+BOURBONAPI_SOURCE_URL=https://github.com/Zetsyog/bourbonapi
+# PORT=8000
+EOF
+docker compose up -d --build
+docker compose logs -f ingest    # the first load takes a few minutes
+```
+
+The site listens on `127.0.0.1:8000` only, so put a reverse proxy (Caddy, nginx…) in front for TLS. It trusts the proxy's `X-Forwarded-*` headers.
+
+Other commands:
+
+| Command | What it does |
+| --- | --- |
+| `docker compose exec ingest bourbonapi ingest` | Reloads the data now. |
+| `docker compose run --rm web export /data/out.zip` | Writes the export to the container's `/data` (mount a volume to keep it). |
+
+The image works on its own too: `docker build -t bourbonapi .`, then `docker run -e DATABASE_URL=... -p 8000:8000 bourbonapi`. Any command can follow the image name, for example `bourbonapi ingest`. The database needs the `unaccent` extension, which the official Postgres image includes.
+
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md). All commits must be signed off (DCO).
