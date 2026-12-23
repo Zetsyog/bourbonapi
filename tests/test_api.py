@@ -135,6 +135,7 @@ def test_web_pages_render(client):
         "/scrutins?q=budget&type=SPS",
         "/scrutins?dossier=DLR1",
         "/scrutins/VT2",
+        "/scrutins/VT2/carte",
         "/deputes",
         "/deputes?all=true",
         "/deputes/PA2",
@@ -149,6 +150,8 @@ def test_web_pages_render(client):
         assert "code source" in r.text, path
     assert "souhaitait voter : pour" in client.get("/scrutins/VT2").text
     assert client.get("/scrutins/NOPE").status_code == 404
+    assert client.get("/scrutins/NOPE/carte").status_code == 404
+    assert 'class="vote-map"' in client.get("/scrutins/VT2").text
 
 
 def test_export_contains_licence_and_tables(conn, tmp_path):
@@ -162,3 +165,69 @@ def test_export_contains_licence_and_tables(conn, tmp_path):
         votes = zf.read("votes.csv").decode().splitlines()
         assert votes[0].startswith("scrutin_id,deputy_id,group_id,position")
         assert len(votes) == 1 + 7
+
+
+def test_scrutin_circonscriptions(client):
+    def seats(scrutin_id):
+        body = client.get(f"/api/v1/scrutins/{scrutin_id}/circonscriptions").json()
+        return {s["key"]: s for s in body["data"]}
+
+    vt1 = seats("VT1")
+    assert {k: (s["deputy"]["id"], s["position"]) for k, s in vt1.items()} == {
+        "2A-01": ("PA3", "contre"),
+        "33-01": ("PA1", "pour"),
+        "59-03": ("PA2", "pour"),
+    }
+
+    # Chloé's seat was vacant on the day of VT2; Bruno had changed group.
+    vt2 = seats("VT2")
+    assert set(vt2) == {"33-01", "59-03"}
+    assert vt2["59-03"]["group"]["id"] == "PO20"
+    assert vt2["59-03"]["position"] == "abstention"
+    assert vt2["59-03"]["correction"] == {"intended_position": "pour", "kind": "mise_au_point"}
+
+    assert seats("VT3")["33-01"]["cause"] == "PSE"
+    assert client.get("/api/v1/scrutins/NOPE/circonscriptions").status_code == 404
+
+
+def test_seat_holder_who_did_not_vote_is_absent(conn):
+    from bourbonapi import queries
+
+    try:
+        conn.execute(
+            "INSERT INTO deputies (id, first_name, last_name, sort_name)"
+            " VALUES ('PA5', 'Denis', 'Petit', 'Petit')"
+        )
+        conn.execute(
+            "INSERT INTO mandates (id, deputy_id, date_start, department, department_code,"
+            " constituency) VALUES ('PM5', 'PA5', '2025-01-16', 'Corse-du-Sud', '2A', 1)"
+        )
+        conn.execute(
+            "INSERT INTO group_memberships (id, deputy_id, group_id, date_start)"
+            " VALUES ('PM51', 'PA5', 'PO10', '2025-01-16')"
+        )
+        seat = {s["key"]: s for s in queries.scrutin_seats(conn, "VT2")}["2A-01"]
+        assert seat["deputy"]["id"] == "PA5"
+        assert seat["position"] == "absent"
+        assert seat["group"]["id"] == "PO10"
+        # Before the new deputy took the seat, it was Chloé's.
+        assert {s["key"]: s for s in queries.scrutin_seats(conn, "VT1")}["2A-01"]["deputy"][
+            "id"
+        ] == "PA3"
+    finally:
+        conn.rollback()
+
+
+def test_map_has_every_circonscription():
+    import json
+    import re
+    from importlib.resources import files
+
+    from bourbonapi.queries import seat_key
+
+    path = files("bourbonapi").joinpath("static/map/circonscriptions.json")
+    keys = [f["properties"]["key"] for f in json.loads(path.read_text())["features"]]
+    # Paris and its inner suburbs are drawn twice: on the mainland and in the inset.
+    assert len(set(keys)) == 577
+    assert all(re.fullmatch(r"(\d\d|2[AB]|\d\d\d)-\d\d", k) for k in keys)
+    assert {seat_key("2A", 1), seat_key("099", 11), seat_key("75", 18)} <= set(keys)

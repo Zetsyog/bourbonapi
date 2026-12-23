@@ -180,6 +180,21 @@ class ScrutinDetail(ScrutinSummary):
     votes: list[ScrutinVote]
 
 
+class ScrutinSeat(BaseModel):
+    """A circonscription and how the deputy who held it on the day voted."""
+
+    key: str
+    department: str | None
+    department_code: str
+    constituency: int
+    deputy: DeputyRef
+    group: GroupRef | None
+    position: Literal["pour", "contre", "abstention", "non_votant", "absent"]
+    by_delegation: bool
+    cause: str | None
+    correction: Correction | None
+
+
 class GroupOut(BaseModel):
     id: str
     name: str
@@ -330,3 +345,21 @@ def get_scrutin(conn: Conn, scrutin_id: str):
     if scrutin is None:
         not_found("Scrutin")
     return envelope(conn, scrutin)
+
+
+@router.get(
+    "/scrutins/{scrutin_id}/circonscriptions",
+    response_model=Envelope[list[ScrutinSeat]],
+    tags=["scrutins"],
+)
+def get_scrutin_seats(conn: Conn, scrutin_id: str):
+    """Each circonscription with the deputy who held it on the day of the vote.
+
+    `position` is `absent` when that deputy did not take part. Vacant seats are not
+    listed. `key` is `{department_code}-{constituency}`, e.g. `75-03` or `099-05`
+    (French abroad).
+    """
+    seats = queries.scrutin_seats(conn, scrutin_id)
+    if seats is None:
+        not_found("Scrutin")
+    return envelope(conn, seats, total=len(seats))

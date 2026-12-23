@@ -1,7 +1,8 @@
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
 {% extends "base.html" %}
-{% from "_macros.html" import group_badge, position, result, bar, correction %}
+{% from "_macros.html" import group_badge, position, result, bar, correction, vote_map %}
 {% block title %}Scrutin n° {{ s.number }} · {% endblock %}
+{% block head %}{% include "_map_head.html" %}{% endblock %}
 {% block content %}
 <p class="breadcrumb"><a href="/scrutins">Scrutins</a> › n° {{ s.number }}</p>
 <h1>{{ s.title | capitalize }}</h1>
@@ -45,6 +46,11 @@
     {% endfor %}
   </tbody>
 </table>
+
+<h2>Carte</h2>
+<p class="muted">Vote du député de chaque circonscription.
+  <a href="/scrutins/{{ s.id }}/carte">Voir la carte en plein écran</a></p>
+{{ vote_map(seats, seat_counts, url_for('static', path='map/circonscriptions.json')) }}
 
 <h2>Votes nominatifs</h2>
 <p class="muted">Les députés absents ne figurent pas dans la liste.</p>

@@ -30,6 +30,16 @@ CAUSE_LABELS = {
     "PSE": "président de séance",
     "MG": "membre du Gouvernement",
 }
+# Order and labels of the map legend.
+MAP_LEGEND = {
+    "pour": "Pour",
+    "contre": "Contre",
+    "abstention": "Abstention",
+    "non_votant": "Non-votant",
+    "absent": "Absent",
+    "vacant": "Siège vacant",
+}
+SEATS = 577
 TYPE_LABELS = {"SPO": "Scrutin ordinaire", "SPS": "Scrutin solennel", "MOC": "Motion de censure"}
 MONTHS = [
     "janvier",
@@ -68,6 +78,7 @@ templates.env.filters["vote_type"] = lambda t: TYPE_LABELS.get(t, t)
 templates.env.filters["percent"] = percent
 templates.env.globals["DATA_LICENSE"] = DATA_LICENSE
 templates.env.globals["SOURCE"] = SOURCE
+templates.env.globals["MAP_LEGEND"] = MAP_LEGEND
 
 
 def render(request: Request, conn, name: str, **context) -> HTMLResponse:
@@ -159,7 +170,30 @@ def scrutin(request: Request, conn: Conn, scrutin_id: str):
     by_position: dict[str, list] = {p: [] for p in POSITION_LABELS}
     for vote in data["votes"]:
         by_position[vote["position"]].append(vote)
-    return render(request, conn, "scrutin.html", s=data, by_position=by_position)
+    return render(
+        request, conn, "scrutin.html", s=data, by_position=by_position, **map_context(conn, data)
+    )
+
+
+@router.get("/scrutins/{scrutin_id}/carte")
+def scrutin_map(request: Request, conn: Conn, scrutin_id: str):
+    data = conn.execute(
+        "SELECT id, number, date, type_code, result, title FROM scrutins WHERE id = %s",
+        (scrutin_id,),
+    ).fetchone()
+    if data is None:
+        raise HTTPException(404)
+    return render(request, conn, "scrutin_map.html", s=data, **map_context(conn, data))
+
+
+def map_context(conn, scrutin: dict) -> dict:
+    """The seats of a scrutin for the map, and the counts shown in its legend."""
+    seats = queries.scrutin_seats(conn, scrutin["id"]) or []
+    counts = dict.fromkeys(MAP_LEGEND, 0)
+    for seat in seats:
+        counts[seat["position"]] += 1
+    counts["vacant"] = SEATS - len(seats)
+    return {"seats": seats, "seat_counts": counts}
 
 
 @router.get("/deputes")

@@ -10,6 +10,8 @@
   --contre: #b3261e;
   --abstention: #c79100;
   --non-votant: #8a8a8f;
+  --absent: #d9d6cd;
+  --vacant: #f1efe9;
   --radius: 6px;
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   line-height: 1.5;
@@ -27,6 +29,8 @@
     --pour: #5cc28a;
     --contre: #f2867f;
     --abstention: #e6b84c;
+    --absent: #3b3c42;
+    --vacant: #222327;
   }
 }
 
@@ -147,3 +151,48 @@ summary { cursor: pointer; color: var(--accent); }
   .groups-table th:nth-child(n+3):nth-child(-n+6),
   .groups-table td:nth-child(n+3):nth-child(-n+6) { display: none; }
 }
+
+/* Map of the circonscriptions (static/map.js) */
+.vote-map, .vote-map.leaflet-container {
+  height: 480px; background: var(--bg); color: var(--fg);
+  border: 1px solid var(--line); border-radius: var(--radius);
+  font: inherit;
+}
+/* The full-page map is wider than the text column. */
+.vote-map-wrap-full {
+  --map-width: min(100vw - 2rem, 1600px);
+  width: var(--map-width); margin-left: calc(50% - var(--map-width) / 2);
+}
+.vote-map-full, .vote-map-full.leaflet-container { height: calc(100vh - 16rem); min-height: 420px; }
+.vote-map .leaflet-control-zoom a { background: var(--bg); color: var(--fg); border-color: var(--line); }
+.map-label span {
+  position: absolute; left: 5px; top: 3px; white-space: nowrap;
+  font-size: 0.7rem; color: var(--muted); background: var(--bg); padding: 0 2px;
+}
+.map-label-bare span { left: 0; }
+.map-tile-label span {
+  position: absolute; transform: translate(-50%, -50%); white-space: nowrap;
+  font-size: 0.65rem; font-weight: 600; color: #fff; text-shadow: 0 0 2px rgb(0 0 0 / 0.6);
+}
+.map-tile-label-light span { color: var(--muted); text-shadow: none; }
+.map-tooltip { font: inherit; font-size: 0.85rem; line-height: 1.4; }
+@media (prefers-color-scheme: dark) {
+  .map-tooltip { background: var(--bg); color: var(--fg); border-color: var(--line); }
+  .leaflet-tooltip-top.map-tooltip::before { border-top-color: var(--bg); }
+}
+.pos-absent, .pos-vacant { color: var(--muted); }
+
+.map-legend {
+  display: flex; flex-wrap: wrap; gap: 0.4rem 1.1rem;
+  list-style: none; padding: 0; margin: 0.6rem 0 0; font-size: 0.875rem;
+}
+.swatch {
+  display: inline-block; width: 0.8rem; height: 0.8rem; border-radius: 2px;
+  vertical-align: -0.1rem; border: 1px solid var(--line);
+}
+.swatch-pour { background: var(--pour); }
+.swatch-contre { background: var(--contre); }
+.swatch-abstention { background: var(--abstention); }
+.swatch-non_votant { background: var(--non-votant); }
+.swatch-absent { background: var(--absent); }
+.swatch-vacant { background: var(--vacant); }

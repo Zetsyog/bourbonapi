@@ -168,7 +168,7 @@ ACTEURS = [
         "Chloé",
         "Durand",
         [
-            seat("PM3", "2024-07-08", "2025-01-15"),
+            seat("PM3", "2024-07-08", "2025-01-15", dep="Corse-du-Sud", num="2A"),
             membership("PM31", "PO20", "2024-07-18", "2025-01-15"),
         ],
         civ="Mme",

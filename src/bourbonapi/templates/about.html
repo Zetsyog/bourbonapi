@@ -27,6 +27,11 @@
 <p>Source : Assemblée nationale (<a href="{{ SOURCE.url }}">data.assemblee-nationale.fr</a>),
   sous <a href="{{ SOURCE.license_url }}">Licence Ouverte 2.0</a>.
   {% if meta.ingested_at %}Dernière mise à jour : {{ meta.ingested_at | date_fr }}.{% endif %}</p>
+<p>Carte des circonscriptions : « <a href="https://www.data.gouv.fr/datasets/contours-geographiques-des-circonscriptions-legislatives">Contours
+  géographiques des circonscriptions législatives</a> » (data.gouv.fr, Licence Ouverte 2.0),
+  simplifiée et réagencée : départements d'outre-mer et Paris en encarts. Les sièges des
+  collectivités d'outre-mer et des Français établis hors de France sont représentés par des
+  cases. Carte affichée avec <a href="https://leafletjs.com">Leaflet</a> (licence BSD-2).</p>
 <p>La base de données BourbonAPI est publiée sous licence
   <a href="{{ DATA_LICENSE.url }}">ODbL 1.0</a> : vous pouvez la réutiliser librement, y
   compris à des fins commerciales, en citant BourbonAPI et l'Assemblée nationale. Toute

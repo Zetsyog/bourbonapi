@@ -445,3 +445,81 @@ def get_scrutin(conn: psycopg.Connection, scrutin_id: str) -> dict | None:
         for v in votes
     ]
     return scrutin
+
+
+def seat_key(department_code: str, constituency: int) -> str:
+    """The id of a circonscription on the map, e.g. "75-03", "2A-01", "099-05"."""
+    return f"{department_code}-{constituency:02d}"
+
+
+def scrutin_seats(conn: psycopg.Connection, scrutin_id: str) -> list[dict] | None:
+    """Every circonscription that had a deputy on the day of the vote, and how they voted.
+
+    position is "absent" when the deputy held the seat but did not take part. Vacant
+    seats are left out.
+    """
+    if conn.execute("SELECT 1 FROM scrutins WHERE id = %s", (scrutin_id,)).fetchone() is None:
+        return None
+    rows = conn.execute(
+        """
+        WITH s AS (SELECT id, date FROM scrutins WHERE id = %s),
+        -- On the day a seat changes hands, both mandates can cover the date: keep the
+        -- deputy who voted, else the newer one.
+        seat AS (
+            SELECT DISTINCT ON (m.department_code, m.constituency)
+                   m.department, m.department_code, m.constituency, m.deputy_id
+            FROM mandates m
+            CROSS JOIN s
+            LEFT JOIN votes v ON v.scrutin_id = s.id AND v.deputy_id = m.deputy_id
+            WHERE m.date_start <= s.date AND (m.date_end IS NULL OR m.date_end >= s.date)
+              AND m.department_code IS NOT NULL AND m.constituency IS NOT NULL
+            ORDER BY m.department_code, m.constituency,
+                     (v.deputy_id IS NOT NULL) DESC, m.date_start DESC
+        )
+        SELECT seat.department, seat.department_code, seat.constituency,
+               d.id, d.civility, d.first_name, d.last_name,
+               g.id AS group_id, g.name AS group_name, g.short_name AS group_short_name,
+               g.color AS group_color,
+               v.position, v.by_delegation, v.cause,
+               c.intended_position, c.kind AS correction_kind
+        FROM seat
+        CROSS JOIN s
+        JOIN deputies d ON d.id = seat.deputy_id
+        LEFT JOIN votes v ON v.scrutin_id = s.id AND v.deputy_id = seat.deputy_id
+        LEFT JOIN LATERAL (
+            SELECT gm.group_id FROM group_memberships gm
+            WHERE gm.deputy_id = seat.deputy_id
+              AND gm.date_start <= s.date AND (gm.date_end IS NULL OR gm.date_end >= s.date)
+            ORDER BY gm.date_start DESC
+            LIMIT 1
+        ) gm ON true
+        LEFT JOIN groups g ON g.id = coalesce(v.group_id, gm.group_id)
+        LEFT JOIN vote_corrections c ON c.scrutin_id = s.id AND c.deputy_id = seat.deputy_id
+        ORDER BY seat.department_code, seat.constituency
+        """,
+        (scrutin_id,),
+    ).fetchall()
+    return [
+        {
+            "key": seat_key(r["department_code"], r["constituency"]),
+            "department": r["department"],
+            "department_code": r["department_code"],
+            "constituency": r["constituency"],
+            "deputy": {
+                "id": r["id"],
+                "civility": r["civility"],
+                "first_name": r["first_name"],
+                "last_name": r["last_name"],
+            },
+            "group": _group(r),
+            "position": r["position"] or "absent",
+            "by_delegation": bool(r["by_delegation"]),
+            "cause": r["cause"],
+            "correction": (
+                {"intended_position": r["intended_position"], "kind": r["correction_kind"]}
+                if r["intended_position"]
+                else None
+            ),
+        }
+        for r in rows
+    ]

@@ -5,6 +5,7 @@ from contextlib import asynccontextmanager
 from importlib.resources import files
 
 from fastapi import FastAPI, Request
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.staticfiles import StaticFiles
 
 from . import __version__, api, web
@@ -59,6 +60,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             response.headers["Link"] = f'<{DATA_LICENSE["url"]}>; rel="license"'
             response.headers["X-Data-License"] = DATA_LICENSE["name"]
         return response
+
+    # The map of the circonscriptions is about 500 KB of JSON, a quarter once compressed.
+    app.add_middleware(GZipMiddleware, minimum_size=1024)
 
     app.include_router(api.router)
     app.include_router(web.router)
