@@ -1,0 +1,36 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{% extends "base.html" %}
+{% from "_macros.html" import group_badge, position, result, bar, pagination %}
+{% block title %}{{ g.name }} · {% endblock %}
+{% block content %}
+<p class="breadcrumb"><a href="/groupes">Groupes</a> › {{ g.short_name or g.name }}</p>
+<h1>{{ g.name }} {{ group_badge(g) }}</h1>
+
+<details>
+  <summary>{{ g.members | length }} membre{{ 's' if g.members | length != 1 }}</summary>
+  <ul class="columns-list">
+    {% for d in g.members %}
+    <li><a href="/deputes/{{ d.id }}">{{ d.first_name }} {{ d.last_name }}</a>
+      <span class="muted">{{ d.department or '' }}</span></li>
+    {% endfor %}
+  </ul>
+</details>
+
+<h2>Votes du groupe</h2>
+<table class="votes-table">
+  <thead><tr><th>Date</th><th>Scrutin</th><th>Position</th><th>Détail</th><th>Résultat</th></tr></thead>
+  <tbody>
+    {% for v in votes %}
+    <tr>
+      <td class="nowrap">{{ v.scrutin.date | date_fr }}</td>
+      <td><a href="/scrutins/{{ v.scrutin.id }}">{{ v.scrutin.title | capitalize }}</a></td>
+      <td>{% if v.majority %}{{ position(v.majority) }}{% else %}<span class="muted">partagé</span>{% endif %}</td>
+      <td class="bar-cell">{{ bar(v.counts.pour, v.counts.contre, v.counts.abstention) }}
+        <small>{{ v.counts.pour }} / {{ v.counts.contre }} / {{ v.counts.abstention }}</small></td>
+      <td>{{ result(v.scrutin.result) }}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{{ pagination(pages) }}
+{% endblock %}

@@ -1,0 +1,36 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{% extends "base.html" %}
+{% from "_macros.html" import group_badge, pagination %}
+{% block title %}Députés · {% endblock %}
+{% block content %}
+<h1>Députés</h1>
+
+<form class="filters">
+  <input type="search" name="q" value="{{ q }}" placeholder="Nom ou département" aria-label="Nom ou département">
+  <select name="group" aria-label="Groupe">
+    <option value="">Tous les groupes</option>
+    {% for g in groups if g.members %}
+    <option value="{{ g.id }}" {% if group == g.id %}selected{% endif %}>{{ g.name }}</option>
+    {% endfor %}
+  </select>
+  <label><input type="checkbox" name="all" value="true" {% if all %}checked{% endif %}>
+    Inclure les anciens députés</label>
+  <button>Filtrer</button>
+</form>
+
+<p class="count">{{ pages.total }} député{{ 's' if pages.total != 1 }}</p>
+<table class="deputies-table">
+  <thead><tr><th>Nom</th><th>Groupe</th><th>Circonscription</th></tr></thead>
+  <tbody>
+    {% for d in deputies %}
+    <tr>
+      <td><a href="/deputes/{{ d.id }}">{{ d.first_name }} {{ d.last_name }}</a>
+        {% if not d.active %}<span class="muted">(ancien)</span>{% endif %}</td>
+      <td>{{ group_badge(d.group) }}</td>
+      <td>{{ d.department or '' }}{% if d.constituency %} ({{ d.constituency }}<sup>{{ 're' if d.constituency == 1 else 'e' }}</sup>){% endif %}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{{ pagination(pages) }}
+{% endblock %}

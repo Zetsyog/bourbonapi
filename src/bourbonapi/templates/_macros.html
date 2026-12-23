@@ -1,0 +1,64 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+
+{% macro group_badge(g) -%}
+  {%- if g -%}
+  <a class="badge" href="/groupes/{{ g.id }}" title="{{ g.name }}"
+     style="--group-color: {{ g.color or '#888' }}">{{ g.short_name or g.name }}</a>
+  {%- endif -%}
+{%- endmacro %}
+
+{% macro position(p) -%}
+  <span class="pos pos-{{ p }}">{{ p | position }}</span>
+{%- endmacro %}
+
+{% macro result(r) -%}
+  <span class="result result-{{ 'yes' if r == 'adopté' else 'no' }}">{{ r | capitalize }}</span>
+{%- endmacro %}
+
+{% macro correction(c) -%}
+  {%- if c -%}
+  <span class="note" title="{{ 'Dysfonctionnement signalé' if c.kind == 'dysfonctionnement' else 'Mise au point' }} : le résultat officiel n'est pas modifié">
+    souhaitait voter : {{ c.intended_position | position | lower }}
+  </span>
+  {%- endif -%}
+{%- endmacro %}
+
+{% macro bar(pour, contre, abstention) -%}
+  {%- set total = (pour or 0) + (contre or 0) + (abstention or 0) -%}
+  {%- if total -%}
+  <div class="bar" role="img"
+       aria-label="{{ pour }} pour, {{ contre }} contre, {{ abstention }} abstentions">
+    <span class="bar-pour" style="width: {{ 100 * pour / total }}%"></span>
+    <span class="bar-contre" style="width: {{ 100 * contre / total }}%"></span>
+    <span class="bar-abstention" style="width: {{ 100 * abstention / total }}%"></span>
+  </div>
+  {%- endif -%}
+{%- endmacro %}
+
+{% macro scrutin_row(s) -%}
+  <li class="scrutin-row">
+    <div class="scrutin-meta">
+      <span>{{ s.date | date_fr }}</span>
+      <span>n° {{ s.number }}</span>
+      {% if s.type_code != 'SPO' %}<span class="tag">{{ s.type_code | vote_type }}</span>{% endif %}
+      {{ result(s.result) }}
+    </div>
+    <a class="scrutin-title" href="/scrutins/{{ s.id }}">{{ s.title | capitalize }}</a>
+    {% if s.pour is defined %}
+    <div class="scrutin-counts">
+      {{ bar(s.pour, s.contre, s.abstentions) }}
+      <small>{{ s.pour }} pour · {{ s.contre }} contre · {{ s.abstentions }} abstentions</small>
+    </div>
+    {% endif %}
+  </li>
+{%- endmacro %}
+
+{% macro pagination(p) -%}
+  {%- if p.last > 1 -%}
+  <nav class="pagination">
+    {% if p.prev %}<a href="{{ p.prev }}">← Précédent</a>{% endif %}
+    <span>Page {{ p.page }} / {{ p.last }}</span>
+    {% if p.next %}<a href="{{ p.next }}">Suivant →</a>{% endif %}
+  </nav>
+  {%- endif -%}
+{%- endmacro %}

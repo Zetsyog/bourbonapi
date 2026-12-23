@@ -1,0 +1,19 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{% extends "base.html" %}
+{% from "_macros.html" import group_badge %}
+{% block title %}Groupes · {% endblock %}
+{% block content %}
+<h1>Groupes politiques</h1>
+<table>
+  <thead><tr><th>Groupe</th><th>Membres</th></tr></thead>
+  <tbody>
+    {% for g in groups %}
+    <tr>
+      <td>{{ group_badge(g) }} <a href="/groupes/{{ g.id }}">{{ g.name }}</a>
+        {% if g.date_end %}<span class="muted">(dissous le {{ g.date_end | date_fr }})</span>{% endif %}</td>
+      <td>{{ g.members }}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% endblock %}

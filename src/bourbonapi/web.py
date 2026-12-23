@@ -1,0 +1,248 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Server-rendered web pages."""
+
+from datetime import date, datetime
+from importlib.resources import files
+from typing import Annotated
+from urllib.parse import urlencode
+
+from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi.responses import HTMLResponse
+from fastapi.templating import Jinja2Templates
+
+from . import queries
+from .api import Conn
+from .config import DATA_LICENSE, SOURCE
+
+PAGE_SIZE = 50
+
+templates = Jinja2Templates(directory=str(files("bourbonapi").joinpath("templates")))
+
+POSITION_LABELS = {
+    "pour": "Pour",
+    "contre": "Contre",
+    "abstention": "Abstention",
+    "non_votant": "Non-votant",
+    "non_votant_volontaire": "Non-votant volontaire",
+}
+CAUSE_LABELS = {
+    "PAN": "président de l'Assemblée",
+    "PSE": "président de séance",
+    "MG": "membre du Gouvernement",
+}
+TYPE_LABELS = {"SPO": "Scrutin ordinaire", "SPS": "Scrutin solennel", "MOC": "Motion de censure"}
+MONTHS = [
+    "janvier",
+    "février",
+    "mars",
+    "avril",
+    "mai",
+    "juin",
+    "juillet",
+    "août",
+    "septembre",
+    "octobre",
+    "novembre",
+    "décembre",
+]
+
+
+def format_date(value) -> str:
+    if value is None:
+        return ""
+    if isinstance(value, str):
+        value = datetime.fromisoformat(value)
+    if isinstance(value, datetime):
+        value = value.date()
+    return f"{value.day} {MONTHS[value.month - 1]} {value.year}"
+
+
+def percent(value) -> str:
+    return "—" if value is None else f"{value * 100:.0f} %"
+
+
+templates.env.filters["date_fr"] = format_date
+templates.env.filters["position"] = lambda p: POSITION_LABELS.get(p, p or "")
+templates.env.filters["cause"] = lambda c: CAUSE_LABELS.get(c, c or "")
+templates.env.filters["vote_type"] = lambda t: TYPE_LABELS.get(t, t)
+templates.env.filters["percent"] = percent
+templates.env.globals["DATA_LICENSE"] = DATA_LICENSE
+templates.env.globals["SOURCE"] = SOURCE
+
+
+def render(request: Request, conn, name: str, **context) -> HTMLResponse:
+    return templates.TemplateResponse(
+        request,
+        name,
+        {
+            "meta": queries.get_meta(conn),
+            "source_code_url": request.app.state.settings.source_code_url,
+            **context,
+        },
+    )
+
+
+def pages(request: Request, total: int, page: int) -> dict:
+    """Pagination links that keep the other query parameters."""
+    last = max(1, -(-total // PAGE_SIZE))
+    params = {k: v for k, v in request.query_params.items() if k != "page" and v}
+
+    def url(n: int) -> str:
+        return "?" + urlencode({**params, "page": n})
+
+    return {
+        "page": page,
+        "last": last,
+        "total": total,
+        "prev": url(page - 1) if page > 1 else None,
+        "next": url(page + 1) if page < last else None,
+    }
+
+
+Page = Annotated[int, Query(ge=1)]
+
+router = APIRouter(default_response_class=HTMLResponse, include_in_schema=False)
+
+
+@router.get("/")
+def index(request: Request, conn: Conn):
+    _, latest = queries.list_scrutins(conn, limit=10)
+    _, solemn = queries.list_scrutins(conn, type_code="SPS", limit=5)
+    return render(request, conn, "index.html", latest=latest, solemn=solemn)
+
+
+@router.get("/scrutins")
+def scrutins(
+    request: Request,
+    conn: Conn,
+    q: str | None = None,
+    type: str | None = None,
+    result: str | None = None,
+    date_from: Annotated[date | None, Query()] = None,
+    date_to: Annotated[date | None, Query()] = None,
+    dossier: str | None = None,
+    page: Page = 1,
+):
+    total, rows = queries.list_scrutins(
+        conn,
+        q=q,
+        type_code=type or None,
+        result=result or None,
+        date_from=date_from,
+        date_to=date_to,
+        dossier_id=dossier or None,
+        limit=PAGE_SIZE,
+        offset=(page - 1) * PAGE_SIZE,
+    )
+    dossier_title = rows[0]["dossier_title"] if dossier and rows else None
+    return render(
+        request,
+        conn,
+        "scrutins.html",
+        scrutins=rows,
+        pages=pages(request, total, page),
+        q=q or "",
+        type=type or "",
+        result=result or "",
+        date_from=date_from,
+        date_to=date_to,
+        dossier=dossier or "",
+        dossier_title=dossier_title,
+    )
+
+
+@router.get("/scrutins/{scrutin_id}")
+def scrutin(request: Request, conn: Conn, scrutin_id: str):
+    data = queries.get_scrutin(conn, scrutin_id)
+    if data is None:
+        raise HTTPException(404)
+    by_position: dict[str, list] = {p: [] for p in POSITION_LABELS}
+    for vote in data["votes"]:
+        by_position[vote["position"]].append(vote)
+    return render(request, conn, "scrutin.html", s=data, by_position=by_position)
+
+
+@router.get("/deputes")
+def deputies(
+    request: Request,
+    conn: Conn,
+    q: str | None = None,
+    group: str | None = None,
+    all: bool = False,
+    page: Page = 1,
+):
+    total, rows = queries.list_deputies(
+        conn,
+        q=q,
+        group_id=group or None,
+        active=None if all else True,
+        limit=PAGE_SIZE,
+        offset=(page - 1) * PAGE_SIZE,
+    )
+    return render(
+        request,
+        conn,
+        "deputies.html",
+        deputies=rows,
+        pages=pages(request, total, page),
+        groups=queries.list_groups(conn),
+        q=q or "",
+        group=group or "",
+        all=all,
+    )
+
+
+@router.get("/deputes/{deputy_id}")
+def deputy(
+    request: Request,
+    conn: Conn,
+    deputy_id: str,
+    position: str | None = None,
+    q: str | None = None,
+    page: Page = 1,
+):
+    data = queries.get_deputy(conn, deputy_id)
+    if data is None:
+        raise HTTPException(404)
+    position = position if position in POSITION_LABELS else None
+    total, votes = queries.deputy_votes(
+        conn,
+        deputy_id,
+        position=position,
+        q=q,
+        limit=PAGE_SIZE,
+        offset=(page - 1) * PAGE_SIZE,
+    )
+    return render(
+        request,
+        conn,
+        "deputy.html",
+        d=data,
+        votes=votes,
+        pages=pages(request, total, page),
+        position=position or "",
+        q=q or "",
+    )
+
+
+@router.get("/groupes")
+def groups(request: Request, conn: Conn):
+    return render(request, conn, "groups.html", groups=queries.list_groups(conn))
+
+
+@router.get("/groupes/{group_id}")
+def group(request: Request, conn: Conn, group_id: str, page: Page = 1):
+    data = queries.get_group(conn, group_id)
+    if data is None:
+        raise HTTPException(404)
+    total, votes = queries.group_votes(
+        conn, group_id, limit=PAGE_SIZE, offset=(page - 1) * PAGE_SIZE
+    )
+    return render(
+        request, conn, "group.html", g=data, votes=votes, pages=pages(request, total, page)
+    )
+
+
+@router.get("/a-propos")
+def about(request: Request, conn: Conn):
+    return render(request, conn, "about.html")

@@ -1,0 +1,35 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{% extends "base.html" %}
+{% from "_macros.html" import scrutin_row, pagination %}
+{% block title %}Scrutins · {% endblock %}
+{% block content %}
+<h1>Scrutins publics</h1>
+{% if dossier_title %}
+<p>Dossier : <strong>{{ dossier_title }}</strong> · <a href="/scrutins">tous les scrutins</a></p>
+{% endif %}
+
+<form class="filters">
+  {% if dossier %}<input type="hidden" name="dossier" value="{{ dossier }}">{% endif %}
+  <input type="search" name="q" value="{{ q }}" placeholder="Mots-clés" aria-label="Mots-clés">
+  <select name="type" aria-label="Type de scrutin">
+    <option value="">Tous les types</option>
+    {% for code in ['SPO', 'SPS', 'MOC'] %}
+    <option value="{{ code }}" {% if type == code %}selected{% endif %}>{{ code | vote_type }}</option>
+    {% endfor %}
+  </select>
+  <select name="result" aria-label="Résultat">
+    <option value="">Tous les résultats</option>
+    <option value="adopté" {% if result == 'adopté' %}selected{% endif %}>Adopté</option>
+    <option value="rejeté" {% if result == 'rejeté' %}selected{% endif %}>Rejeté</option>
+  </select>
+  <label>Du <input type="date" name="date_from" value="{{ date_from or '' }}"></label>
+  <label>au <input type="date" name="date_to" value="{{ date_to or '' }}"></label>
+  <button>Filtrer</button>
+</form>
+
+<p class="count">{{ pages.total }} scrutin{{ 's' if pages.total != 1 }}</p>
+<ul class="scrutin-list">
+  {% for s in scrutins %}{{ scrutin_row(s) }}{% endfor %}
+</ul>
+{{ pagination(pages) }}
+{% endblock %}

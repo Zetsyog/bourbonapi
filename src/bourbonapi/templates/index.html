@@ -1,0 +1,39 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{% extends "base.html" %}
+{% from "_macros.html" import scrutin_row %}
+{% block content %}
+<section class="hero">
+  <h1>Comment votent les députés ?</h1>
+  <p>Les votes de chaque député dans les scrutins publics de l'Assemblée nationale
+     ({{ meta.legislature or '17' }}<sup>e</sup> législature).</p>
+  <form class="search" action="/scrutins">
+    <input type="search" name="q" placeholder="Rechercher un vote : retraites, budget, énergie…"
+           aria-label="Rechercher un vote">
+    <button>Rechercher</button>
+  </form>
+  <form class="search" action="/deputes">
+    <input type="search" name="q" placeholder="Rechercher un député ou un département"
+           aria-label="Rechercher un député">
+    <button>Rechercher</button>
+  </form>
+</section>
+
+<p class="notice">
+  Seuls les <strong>scrutins publics</strong> indiquent le vote de chaque député.
+  La plupart des votes de l'Assemblée se font à main levée et ne laissent pas de trace
+  individuelle : ils ne figurent pas ici.
+</p>
+
+{% if solemn %}
+<h2>Derniers scrutins solennels</h2>
+<ul class="scrutin-list">
+  {% for s in solemn %}{{ scrutin_row(s) }}{% endfor %}
+</ul>
+{% endif %}
+
+<h2>Derniers scrutins</h2>
+<ul class="scrutin-list">
+  {% for s in latest %}{{ scrutin_row(s) }}{% endfor %}
+</ul>
+<p><a href="/scrutins">Tous les scrutins →</a></p>
+{% endblock %}

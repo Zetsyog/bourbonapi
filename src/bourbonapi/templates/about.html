@@ -1,0 +1,37 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{% extends "base.html" %}
+{% block title %}À propos · {% endblock %}
+{% block content %}
+<h1>À propos</h1>
+
+<h2>Ce que montre ce site</h2>
+<p>BourbonAPI publie le vote de chaque député dans les <strong>scrutins publics</strong>
+  de l'Assemblée nationale. Lors d'un scrutin public, le vote de chaque député est
+  enregistré et publié.</p>
+<p>La plupart des votes de l'Assemblée se font <strong>à main levée</strong>. Ils ne
+  laissent pas de trace individuelle et ne peuvent donc pas figurer ici.</p>
+<p>Un député peut signaler après coup qu'il souhaitait voter autrement (« mise au
+  point »). Ces mises au point sont indiquées à côté du vote, mais ne modifient pas
+  le résultat officiel.</p>
+
+<h2>Indicateurs</h2>
+<ul>
+  <li><strong>Participation</strong> : part des scrutins publics tenus pendant le mandat
+    où le député a voté pour, contre ou s'est abstenu. Un député absent n'est pas
+    forcément inactif : réunions de commission, circonscription, etc.</li>
+  <li><strong>Même vote que son groupe</strong> : part des votes du député identiques à
+    la position la plus fréquente de son groupe sur le même scrutin.</li>
+</ul>
+
+<h2>Données et licences</h2>
+<p>Source : Assemblée nationale (<a href="{{ SOURCE.url }}">data.assemblee-nationale.fr</a>),
+  sous <a href="{{ SOURCE.license_url }}">Licence Ouverte 2.0</a>.
+  {% if meta.ingested_at %}Dernière mise à jour : {{ meta.ingested_at | date_fr }}.{% endif %}</p>
+<p>La base de données BourbonAPI est publiée sous licence
+  <a href="{{ DATA_LICENSE.url }}">ODbL 1.0</a> : vous pouvez la réutiliser librement, y
+  compris à des fins commerciales, en citant BourbonAPI et l'Assemblée nationale. Toute
+  base de données dérivée doit être publiée sous la même licence.</p>
+<p>Le logiciel est libre, sous licence AGPL-3.0 : <a href="{{ source_code_url }}">code source</a>.
+  Toute version modifiée mise à disposition du public doit publier son code source.</p>
+<p>Documentation de l'API : <a href="/api/docs">/api/docs</a>.</p>
+{% endblock %}

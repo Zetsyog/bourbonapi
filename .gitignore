@@ -1,0 +1,16 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+dist/
+
+# Downloaded open data zips and exports
+data/
+*.zip
+
+# Local Postgres from the Nix dev shell
+.pgdata/
+
+.env
+result

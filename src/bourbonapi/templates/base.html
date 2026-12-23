@@ -1,0 +1,44 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}{% endblock %}BourbonAPI</title>
+  <link rel="stylesheet" href="{{ url_for('static', path='style.css') }}">
+</head>
+<body>
+  <header class="site-header">
+    <div class="wrap">
+      <a class="brand" href="/">BourbonAPI</a>
+      <nav>
+        <a href="/scrutins">Scrutins</a>
+        <a href="/deputes">Députés</a>
+        <a href="/groupes">Groupes</a>
+        <a href="/api/docs">API</a>
+        <a href="/a-propos">À propos</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="wrap">
+    {% block content %}{% endblock %}
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap">
+      <p>
+        Source : Assemblée nationale
+        (<a href="{{ SOURCE.url }}">data.assemblee-nationale.fr</a>),
+        <a href="{{ SOURCE.license_url }}">Licence Ouverte 2.0</a>.
+        {% if meta.ingested_at %}Dernière mise à jour : {{ meta.ingested_at | date_fr }}.{% endif %}
+      </p>
+      <p>
+        Base de données sous licence <a href="{{ DATA_LICENSE.url }}">ODbL 1.0</a>.
+        Logiciel libre sous licence AGPL-3.0 :
+        <a href="{{ source_code_url }}">code source</a>.
+      </p>
+    </div>
+  </footer>
+</body>
+</html>

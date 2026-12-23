@@ -1,0 +1,56 @@
+# BourbonAPI
+
+An open API and website to see how the deputies of the French Assemblée nationale vote.
+
+> **Note:** only *scrutins publics* record how each deputy voted. Most votes
+> in the Assemblée are by show of hands (*à main levée*) and leave no
+> individual record, so they cannot appear here.
+
+## Data source
+
+Source : Assemblée nationale ([data.assemblee-nationale.fr](https://data.assemblee-nationale.fr)),
+under the [Licence Ouverte / Open Licence 2.0](https://www.etalab.gouv.fr/licence-ouverte-open-licence/).
+The site, the API and every export show the date of the last update.
+
+## Licences
+
+| What | Licence | File |
+| --- | --- | --- |
+| Source code | [GNU AGPL v3.0 or later](https://www.gnu.org/licenses/agpl-3.0.html) | [LICENSE](LICENSE) |
+| BourbonAPI database and exports (dumps, API data) | [ODC Open Database License 1.0](https://opendatacommons.org/licenses/odbl/1-0/) | [LICENSE-DATA](LICENSE-DATA) |
+| Upstream data from the Assemblée nationale | Licence Ouverte 2.0 (Etalab) | — |
+
+What this means in practice:
+
+- **Code:** if you distribute a modified version, or run one that other people use over a network (a public website or API), you must publish its full source code under the AGPL.
+- **Data:** you may reuse the database for any purpose, commercial use included. You must credit BourbonAPI and the Assemblée nationale. Any database you publish that is derived from ours must also be under the ODbL.
+
+## Development
+
+The Nix flake provides Python 3.13, uv, Postgres 17 and ruff. Entering the shell installs the Python dependencies into `.venv`.
+
+```sh
+nix develop          # the flake files must be tracked by git (git add) for this to work
+pg-start             # local Postgres: data in .pgdata/, socket in $XDG_RUNTIME_DIR
+bourbonapi ingest    # download the open data and load it (about a minute)
+bourbonapi serve     # http://127.0.0.1:8000, API docs at /api/docs
+pytest               # tests (use the bourbonapi_test database)
+pg-stop
+```
+
+Without Nix, you need Python 3.12 or later, [uv](https://docs.astral.sh/uv/) and a Postgres server with the `unaccent` extension. Set `DATABASE_URL` (and `TEST_DATABASE_URL` for the tests), then run `uv sync`.
+
+Commands:
+
+| Command | What it does |
+| --- | --- |
+| `bourbonapi ingest` | Downloads the votes and the deputies files, then replaces all data in one transaction. Run it daily, for example from cron. |
+| `bourbonapi ingest --offline` | Reloads from the zips already downloaded to `data/`. |
+| `bourbonapi export out.zip` | Writes every table as CSV, with the ODbL text and the attribution notice. |
+| `bourbonapi serve` | Runs the API and the website. |
+
+Settings (environment variables): `DATABASE_URL`, `BOURBONAPI_SOURCE_URL` (the public link to this instance's source code, shown in the footer, as the AGPL requires) and `BOURBONAPI_CACHE` (download folder, default `data/`).
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). All commits must be signed off (DCO).

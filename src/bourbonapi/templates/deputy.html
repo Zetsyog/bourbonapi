@@ -1,0 +1,69 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{% extends "base.html" %}
+{% from "_macros.html" import group_badge, position, result, correction, pagination %}
+{% block title %}{{ d.first_name }} {{ d.last_name }} · {% endblock %}
+{% block content %}
+<p class="breadcrumb"><a href="/deputes">Députés</a> › {{ d.first_name }} {{ d.last_name }}</p>
+<h1>{{ d.first_name }} {{ d.last_name }} {{ group_badge(d.group) }}</h1>
+<p>
+  {% if d.active %}Député{{ 'e' if d.civility == 'Mme' }}{% else %}Ancien{{ 'ne' if d.civility == 'Mme' }} député{{ 'e' if d.civility == 'Mme' }}{% endif %}
+  {% if d.department %}de la {{ d.constituency }}<sup>{{ 're' if d.constituency == 1 else 'e' }}</sup> circonscription
+  ({{ d.department }}){% endif %}.
+  {% if d.group %}Groupe : <a href="/groupes/{{ d.group.id }}">{{ d.group.name }}</a>.{% endif %}
+  {% if d.profession %}<span class="muted">{{ d.profession }}</span>{% endif %}
+</p>
+
+<div class="totals">
+  <div><strong>{{ d.stats.participation_rate | percent }}</strong>
+    participation<br><small class="muted">aux {{ d.stats.scrutins_during_mandate }} scrutins publics de son mandat</small></div>
+  <div><strong>{{ d.stats.group_agreement_rate | percent }}</strong>
+    même vote que son groupe<br><small class="muted">quand {{ 'elle' if d.civility == 'Mme' else 'il' }} a voté</small></div>
+  <div><strong>{{ d.stats.pour }}</strong> pour</div>
+  <div><strong>{{ d.stats.contre }}</strong> contre</div>
+  <div><strong>{{ d.stats.abstention }}</strong> abstentions</div>
+</div>
+
+{% if d.groups | length > 1 %}
+<details>
+  <summary>Historique des groupes</summary>
+  <ul>
+    {% for m in d.groups %}
+    <li>{{ group_badge(m.group) }} {{ m.group.name }} : du {{ m.date_start | date_fr }}
+      {% if m.date_end %}au {{ m.date_end | date_fr }}{% else %}à aujourd'hui{% endif %}</li>
+    {% endfor %}
+  </ul>
+</details>
+{% endif %}
+
+<h2>Votes</h2>
+<form class="filters">
+  <input type="search" name="q" value="{{ q }}" placeholder="Mots-clés" aria-label="Mots-clés">
+  <select name="position" aria-label="Position">
+    <option value="">Toutes les positions</option>
+    {% for p in ['pour', 'contre', 'abstention', 'non_votant'] %}
+    <option value="{{ p }}" {% if position == p %}selected{% endif %}>{{ p | position }}</option>
+    {% endfor %}
+  </select>
+  <button>Filtrer</button>
+</form>
+
+<p class="count">{{ pages.total }} vote{{ 's' if pages.total != 1 }}</p>
+<table class="votes-table">
+  <thead><tr><th>Date</th><th>Scrutin</th><th>Vote</th><th>Résultat</th></tr></thead>
+  <tbody>
+    {% for v in votes %}
+    <tr>
+      <td class="nowrap">{{ v.scrutin.date | date_fr }}</td>
+      <td><a href="/scrutins/{{ v.scrutin.id }}">{{ v.scrutin.title | capitalize }}</a></td>
+      <td>{{ position(v.position) }}
+        {% if v.cause %}<br><small class="muted">{{ v.cause | cause }}</small>{% endif %}
+        {% if v.correction %}<br>{{ correction(v.correction) }}{% endif %}</td>
+      <td>{{ result(v.scrutin.result) }}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{{ pagination(pages) }}
+
+<p class="muted">Données : <a href="/api/v1/deputies/{{ d.id }}">/api/v1/deputies/{{ d.id }}</a></p>
+{% endblock %}

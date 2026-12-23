@@ -1,0 +1,71 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{% extends "base.html" %}
+{% from "_macros.html" import group_badge, position, result, bar, correction %}
+{% block title %}Scrutin n° {{ s.number }} · {% endblock %}
+{% block content %}
+<p class="breadcrumb"><a href="/scrutins">Scrutins</a> › n° {{ s.number }}</p>
+<h1>{{ s.title | capitalize }}</h1>
+
+<div class="scrutin-meta">
+  <span>{{ s.date | date_fr }}</span>
+  <span>{{ s.type_code | vote_type }}</span>
+  {{ result(s.result) }}
+</div>
+{% if s.dossier_title %}
+<p>Dossier : <a href="/scrutins?dossier={{ s.dossier_id | urlencode }}">{{ s.dossier_title }}</a></p>
+{% endif %}
+{% if s.requester %}<p class="muted">Demandé par : {{ s.requester }}</p>{% endif %}
+
+<div class="totals">
+  <div><strong>{{ s.pour }}</strong> pour</div>
+  <div><strong>{{ s.contre }}</strong> contre</div>
+  <div><strong>{{ s.abstentions }}</strong> abstentions</div>
+  <div><strong>{{ s.votants }}</strong> votants</div>
+  {% if s.required %}<div><strong>{{ s.required }}</strong> requis</div>{% endif %}
+</div>
+{{ bar(s.pour, s.contre, s.abstentions) }}
+
+<h2>Par groupe</h2>
+<table class="groups-table">
+  <thead>
+    <tr><th>Groupe</th><th>Position majoritaire</th><th>Pour</th><th>Contre</th>
+        <th>Abst.</th><th>Non-votants</th><th></th></tr>
+  </thead>
+  <tbody>
+    {% for g in s.groups %}
+    <tr>
+      <td>{{ group_badge(g.group) }} <span class="muted">{{ g.group.name }}</span></td>
+      <td>{% if g.majority %}{{ position(g.majority) }}{% else %}<span class="muted">partagé</span>{% endif %}</td>
+      <td>{{ g.counts.pour }}</td>
+      <td>{{ g.counts.contre }}</td>
+      <td>{{ g.counts.abstention }}</td>
+      <td>{{ g.counts.non_votant }}</td>
+      <td class="bar-cell">{{ bar(g.counts.pour, g.counts.contre, g.counts.abstention) }}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+
+<h2>Votes nominatifs</h2>
+<p class="muted">Les députés absents ne figurent pas dans la liste.</p>
+<div class="columns">
+  {% for pos, votes in by_position.items() if votes %}
+  <section>
+    <h3>{{ position(pos) }} <span class="muted">({{ votes | length }})</span></h3>
+    <ul class="vote-list">
+      {% for v in votes %}
+      <li>
+        <a href="/deputes/{{ v.deputy.id }}">{{ v.deputy.first_name }} {{ v.deputy.last_name }}</a>
+        {{ group_badge(v.group) }}
+        {% if v.by_delegation %}<span class="muted" title="Vote par délégation">(délégation)</span>{% endif %}
+        {% if v.cause %}<span class="muted">({{ v.cause | cause }})</span>{% endif %}
+        {{ correction(v.correction) }}
+      </li>
+      {% endfor %}
+    </ul>
+  </section>
+  {% endfor %}
+</div>
+
+<p class="muted">Données : <a href="/api/v1/scrutins/{{ s.id }}">/api/v1/scrutins/{{ s.id }}</a></p>
+{% endblock %}
