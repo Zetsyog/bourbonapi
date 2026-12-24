@@ -16,3 +16,4 @@ tests
 flake.nix
 flake.lock
 docker-compose.yml
+docs

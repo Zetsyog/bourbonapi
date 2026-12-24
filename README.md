@@ -6,6 +6,20 @@ An open API and website to see how the deputies of the French Assemblée nationa
 > in the Assemblée are by show of hands (*à main levée*) and leave no
 > individual record, so they cannot appear here.
 
+## Screenshots
+
+The map of the scrutins: each circonscription takes the colour of its deputy's vote.
+
+![Map of a scrutin, coloured by each deputy's vote](docs/screenshots/carte.png)
+
+| A scrutin, broken down by group | The hemicycle of the same scrutin |
+| --- | --- |
+| ![Scrutin page with the result and the vote of each group](docs/screenshots/scrutin.png) | ![Schematic hemicycle, one dot per deputy, coloured by vote](docs/screenshots/hemicycle.png) |
+
+A deputy's page, with their participation, their loyalty to their group and every vote:
+
+![Deputy page with statistics and the list of votes](docs/screenshots/depute.png)
+
 ## Data source
 
 Source : Assemblée nationale ([data.assemblee-nationale.fr](https://data.assemblee-nationale.fr)),
