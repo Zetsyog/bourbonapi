@@ -65,6 +65,8 @@ Commands:
 
 The map of the circonscriptions (`src/bourbonapi/static/map/circonscriptions.json`) is built once from the data.gouv.fr contours by `uv run scripts/build_map.py`. Rerun it only if the boundaries change. On NixOS, the shapely wheel it installs needs `LD_LIBRARY_PATH=$(nix build --no-link --print-out-paths nixpkgs#stdenv.cc.cc.lib)/lib`.
 
+The screenshots in `docs/screenshots/` are taken by `uv run scripts/screenshots.py` from a running instance with data. It needs Firefox and geckodriver (see the script for options).
+
 Settings (environment variables): `DATABASE_URL`, `BOURBONAPI_SOURCE_URL` (the public link to this instance's source code, shown in the footer, as the AGPL requires) and `BOURBONAPI_CACHE` (download folder, default `data/`).
 
 ## Deployment (Docker)
