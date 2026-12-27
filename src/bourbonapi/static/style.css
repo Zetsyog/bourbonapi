@@ -73,6 +73,20 @@ main { padding-block: 1.5rem 3rem; }
   border-radius: 0 var(--radius) var(--radius) 0;
 }
 
+/* The static site (bourbonapi build-static): what it leaves out of a hosted instance. */
+.static-banner {
+  border-bottom: 1px solid var(--line);
+  background: color-mix(in srgb, var(--abstention) 8%, transparent);
+  color: var(--muted); font-size: 0.82rem;
+}
+.static-banner .wrap { padding-block: 0.35rem; }
+.static-notice {
+  color: var(--muted); font-size: 0.82rem;
+  border-left: 2px solid var(--abstention);
+  padding: 0.1rem 0 0.1rem 0.6rem; margin: 0.5rem 0;
+}
+.static-list .loading-note { color: var(--muted); }
+
 form.search, form.filters { display: flex; gap: 0.5rem; flex-wrap: wrap; margin: 0.75rem 0; }
 form.search input { flex: 1; min-width: 14rem; }
 input, select, button {

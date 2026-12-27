@@ -5,7 +5,7 @@
 (function () {
   "use strict";
 
-  const { esc, LABELS, place, describe, deputyUrl } = window.VoteMap;
+  const { esc, LABELS, place, describe, deputyUrl, seats: seatsReady } = window.VoteMap;
   const SVG = "http://www.w3.org/2000/svg";
   const INNER = 0.4; // inner radius, the outer one being 1
   const POSITIONS = ["pour", "contre", "abstention", "non_votant", "absent"];
@@ -148,17 +148,28 @@
       if (input.checked) wrap.dataset.mode = input.value;
     }
 
-    update(JSON.parse(document.querySelector(".vote-map-seats").textContent));
     return { update };
   }
 
   // Each hemicycle's instance, for other scripts: wrap.hemicycle.update(seats).
   for (const wrap of document.querySelectorAll(".hemicycle-wrap")) {
-    try {
-      wrap.hemicycle = draw(wrap);
-    } catch (err) {
+    const fail = (err) => {
       console.error(err);
       wrap.querySelector(".hemicycle").textContent = "L'hémicycle n'a pas pu être dessiné.";
+    };
+    try {
+      const hemicycle = draw(wrap);
+      wrap.hemicycle = hemicycle;
+      // Unless another script showed other seats in the meantime.
+      let shown = false;
+      const update = hemicycle.update;
+      hemicycle.update = (seats) => {
+        shown = true;
+        update(seats);
+      };
+      seatsReady.then((seats) => shown || update(seats)).catch(fail);
+    } catch (err) {
+      fail(err);
     }
   }
 })();

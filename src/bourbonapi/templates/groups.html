@@ -1,6 +1,6 @@
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
 {% extends "base.html" %}
-{% from "_macros.html" import group_badge %}
+{% from "_macros.html" import group_badge with context %}
 {% block title %}Groupes · {% endblock %}
 {% block content %}
 <h1>Groupes politiques</h1>
@@ -11,7 +11,7 @@
   <tbody>
     {% for g in groups %}
     <tr>
-      <td>{{ group_badge(g) }} <a href="/groupes/{{ g.id }}">{{ g.name }}</a>
+      <td>{{ group_badge(g) }} <a href="{{ url('/groupes/' ~ g.id) }}">{{ g.name }}</a>
         {% if g.dissolved %}<span class="muted">(dissous le {{ g.date_end | date_fr }})</span>{% endif %}</td>
       <td>{{ g.members }}</td>
       <td>{{ g.participation_rate | percent }}</td>

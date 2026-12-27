@@ -66,6 +66,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app.include_router(api.router)
     app.include_router(web.router)
+    if settings.static:
+        app.include_router(web.static_router)
     app.mount(
         "/static",
         StaticFiles(directory=str(files("bourbonapi").joinpath("static"))),

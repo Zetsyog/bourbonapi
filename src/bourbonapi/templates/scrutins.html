@@ -1,15 +1,17 @@
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
 {% extends "base.html" %}
-{% from "_macros.html" import scrutin_row, pagination %}
+{% from "_macros.html" import scrutin_row, pagination, static_notice with context %}
 {% block title %}Scrutins · {% endblock %}
 {% block content %}
 <h1>Scrutins publics</h1>
 {% if dossier_title %}
 <p>Dossier : <strong>{{ dossier_title }}</strong> · <a href="{{ leg_url('/scrutins') }}">tous les scrutins</a></p>
+{% elif static_mode %}
+<p class="static-dossier" hidden>Dossier : <strong></strong> · <a href="{{ leg_url('/scrutins') }}">tous les scrutins</a></p>
 {% endif %}
 
 <form class="filters">
-  {% if dossier %}<input type="hidden" name="dossier" value="{{ dossier }}">{% endif %}
+  {% if dossier or static_mode %}<input type="hidden" name="dossier" value="{{ dossier }}"{% if static_mode %} disabled{% endif %}>{% endif %}
   {% if legislature != legislatures[-1] %}<input type="hidden" name="legislature" value="{{ legislature }}">{% endif %}
   <input type="search" name="q" value="{{ q }}" placeholder="Mots-clés" aria-label="Mots-clés">
   <select name="type" aria-label="Type de scrutin">
@@ -27,10 +29,16 @@
   <label>au <input type="date" name="date_to" value="{{ date_to or '' }}"></label>
   <button>Filtrer</button>
 </form>
+{{ static_notice("la recherche par mots-clés cherche les mots dans les titres, sans la recherche plein texte du serveur.") }}
 
+{% if static_mode %}
+<div class="static-list" data-kind="scrutins"></div>
+<noscript><p class="muted">Sur la version statique du site, cette liste nécessite JavaScript.</p></noscript>
+{% else %}
 <p class="count">{{ pages.total }} scrutin{{ 's' if pages.total != 1 }} · {{ legislature }}<sup>e</sup> législature</p>
 <ul class="scrutin-list">
   {% for s in scrutins %}{{ scrutin_row(s) }}{% endfor %}
 </ul>
 {{ pagination(pages) }}
+{% endif %}
 {% endblock %}

@@ -1,0 +1,87 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The static website on GitHub Pages: every day, load the open data into a throwaway
+# Postgres, build the site with `bourbonapi build-static` and publish it.
+#
+# Needs, once, in the repository settings: Pages > Build and deployment > Source:
+# "GitHub Actions".
+
+name: Static site
+
+on:
+  schedule:
+    # 05:30 UTC: after the morning update of the open data (06:00 Paris in docker/crontab).
+    - cron: "30 5 * * *"
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One deployment at a time; a newer run waits instead of cancelling one in progress.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    services:
+      postgres:
+        # The official image ships the unaccent extension that the schema uses.
+        image: postgres:17
+        env:
+          POSTGRES_DB: bourbonapi
+          POSTGRES_USER: bourbonapi
+          POSTGRES_PASSWORD: bourbonapi
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U bourbonapi -d bourbonapi"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://bourbonapi:bourbonapi@localhost:5432/bourbonapi
+      # The footer links to the code of this instance (AGPL section 13).
+      BOURBONAPI_SOURCE_URL: ${{ github.server_url }}/${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@v10
+        with:
+          python-version: "3.13"
+          enable-cache: true
+
+      - name: Install
+        run: uv sync --locked --no-dev
+
+      - name: Load the open data
+        run: uv run --no-sync bourbonapi ingest
+
+      - name: Find the base path of the site
+        id: pages
+        uses: actions/configure-pages@v6
+
+      - name: Build the static site
+        # base_path is "/<repository>" for a project site, "" with a custom domain.
+        run: uv run --no-sync bourbonapi build-static "$RUNNER_TEMP/site" --base-url "${{ steps.pages.outputs.base_path }}/"
+
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: ${{ runner.temp }}/site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5

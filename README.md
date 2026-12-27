@@ -62,6 +62,7 @@ Commands:
 | `bourbonapi ingest --offline` | Reloads from the zips already downloaded to `data/`. |
 | `bourbonapi export out.zip` | Writes every table as CSV, with the ODbL text and the attribution notice. |
 | `bourbonapi serve` | Runs the API and the website. |
+| `bourbonapi build-static site/ --base-url /bourbonapi/` | Writes the website as static files for a host without Python or Postgres, such as GitHub Pages: the latest legislature only (or `--legislature`), no API, and a simpler keyword search. Each page that lacks a feature says so. About 320 MB and 5 minutes for the 17th legislature. |
 
 The map of the circonscriptions (`src/bourbonapi/static/map/circonscriptions.json`) is built once from the data.gouv.fr contours by `uv run scripts/build_map.py`. Rerun it only if the boundaries change. On NixOS, the shapely wheel it installs needs `LD_LIBRARY_PATH=$(nix build --no-link --print-out-paths nixpkgs#stdenv.cc.cc.lib)/lib`.
 
@@ -96,6 +97,19 @@ Other commands:
 | `docker compose run --rm web export /data/out.zip` | Writes the export to the container's `/data` (mount a volume to keep it). |
 
 The image works on its own too: `docker build -t bourbonapi .`, then `docker run -e DATABASE_URL=... -p 8000:8000 bourbonapi`. Any command can follow the image name, for example `bourbonapi ingest`. The database needs the `unaccent` extension, which the official Postgres image includes.
+
+## Static site (GitHub Pages)
+
+`.github/workflows/pages.yml` publishes the website, without the API, on GitHub Pages. Every day at 05:30 UTC, on each push to `main`, and on demand, it:
+
+1. starts a throwaway Postgres;
+2. runs `bourbonapi ingest`;
+3. builds the site with `bourbonapi build-static` (the latest legislature only);
+4. deploys it.
+
+To turn it on, set *Settings → Pages → Build and deployment → Source* to **GitHub Actions**. The site is then at `https://<user>.github.io/<repository>/`. With a custom domain, the workflow builds for the root of the domain on its own.
+
+The static site has no API, no earlier legislatures and a simpler keyword search. Each page that lacks a feature says so. Deploy with Docker for the full version.
 
 ## Contributing
 

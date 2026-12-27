@@ -1,6 +1,6 @@
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
 {% extends "base.html" %}
-{% from "_macros.html" import group_badge, position, result, bar, pagination %}
+{% from "_macros.html" import group_badge, position, result, bar, pagination with context %}
 {% block title %}{{ g.name }} · {% endblock %}
 {% block legislature_action %}/groupes{% endblock %}
 {% block content %}
@@ -22,7 +22,7 @@
   <summary>{{ g.members | length }} membre{{ 's' if g.members | length != 1 }}</summary>
   <ul class="columns-list">
     {% for d in g.members %}
-    <li><a href="/deputes/{{ d.id }}{% if g.legislature %}?legislature={{ g.legislature }}{% endif %}">{{ d.first_name }} {{ d.last_name }}</a>
+    <li><a href="{% if static_mode %}{{ url('/deputes/' ~ d.id) }}{% else %}/deputes/{{ d.id }}{% if g.legislature %}?legislature={{ g.legislature }}{% endif %}{% endif %}">{{ d.first_name }} {{ d.last_name }}</a>
       <span class="muted">{{ d.department or '' }}</span></li>
     {% endfor %}
   </ul>
@@ -51,13 +51,17 @@
 {% endif %}
 
 <h2>Votes du groupe</h2>
+{% if static_mode %}
+<div class="static-list" data-kind="group-votes" data-id="{{ g.id }}"></div>
+<noscript><p class="muted">Sur la version statique du site, cette liste nécessite JavaScript.</p></noscript>
+{% else %}
 <table class="votes-table">
   <thead><tr><th>Date</th><th>Scrutin</th><th>Position</th><th>Détail</th><th>Résultat</th></tr></thead>
   <tbody>
     {% for v in votes %}
     <tr>
       <td class="nowrap">{{ v.scrutin.date | date_fr }}</td>
-      <td><a href="/scrutins/{{ v.scrutin.id }}">{{ v.scrutin.title | capitalize }}</a></td>
+      <td><a href="{{ url('/scrutins/' ~ v.scrutin.id) }}">{{ v.scrutin.title | capitalize }}</a></td>
       <td>{% if v.majority %}{{ position(v.majority) }}{% else %}<span class="muted">partagé</span>{% endif %}</td>
       <td class="bar-cell">{{ bar(v.counts.pour, v.counts.contre, v.counts.abstention) }}
         <small>{{ v.counts.pour }} / {{ v.counts.contre }} / {{ v.counts.abstention }}</small></td>
@@ -67,4 +71,5 @@
   </tbody>
 </table>
 {{ pagination(pages) }}
+{% endif %}
 {% endblock %}

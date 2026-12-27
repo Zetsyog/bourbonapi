@@ -1,6 +1,6 @@
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
 {% extends "base.html" %}
-{% from "_macros.html" import group_badge %}
+{% from "_macros.html" import group_badge, static_notice with context %}
 {% block title %}Proximité de vote entre groupes · {% endblock %}
 {% block content %}
 <p class="breadcrumb"><a href="{{ leg_url('/groupes') }}">Groupes</a> › Proximité de vote</p>
@@ -54,5 +54,9 @@
   {% endfor %}
 </ul>
 
+{% if static_mode %}
+{{ static_notice("les données ne sont pas disponibles par l'API.") }}
+{% else %}
 <p class="muted">Données : <a href="/api/v1/groups/agreement?legislature={{ legislature }}">/api/v1/groups/agreement?legislature={{ legislature }}</a></p>
+{% endif %}
 {% endblock %}

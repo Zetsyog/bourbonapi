@@ -1,18 +1,18 @@
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
 {% extends "base.html" %}
-{% from "_macros.html" import scrutin_row %}
+{% from "_macros.html" import scrutin_row with context %}
 {% block content %}
 <section class="hero">
   <h1>Comment votent les députés ?</h1>
   <p>Les votes de chaque député dans les scrutins publics de l'Assemblée nationale
      ({{ legislature }}<sup>e</sup> législature).</p>
-  <form class="search" action="/scrutins">
+  <form class="search" action="{{ url('/scrutins') }}">
     {% if legislature != legislatures[-1] %}<input type="hidden" name="legislature" value="{{ legislature }}">{% endif %}
     <input type="search" name="q" placeholder="Rechercher un vote : retraites, budget, énergie…"
            aria-label="Rechercher un vote">
     <button>Rechercher</button>
   </form>
-  <form class="search" action="/deputes">
+  <form class="search" action="{{ url('/deputes') }}">
     {% if legislature != legislatures[-1] %}<input type="hidden" name="legislature" value="{{ legislature }}">{% endif %}
     <input type="search" name="q" placeholder="Rechercher un député ou un département"
            aria-label="Rechercher un député">

@@ -1,9 +1,20 @@
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
 
+{# Macros use url() and the other helpers of the page: import them "with context". #}
+
 {% macro group_badge(g) -%}
   {%- if g -%}
-  <a class="badge" href="/groupes/{{ g.id }}" title="{{ g.name }}"
-     style="--group-color: {{ g.color or '#888' }}">{{ g.short_name or g.name }}</a>
+  {%- set href = group_url(g.id) -%}
+  <{{ 'a' if href else 'span' }} class="badge"{% if href %} href="{{ href }}"{% endif %} title="{{ g.name }}"
+     style="--group-color: {{ g.color or '#888' }}">{{ g.short_name or g.name }}</{{ 'a' if href else 'span' }}>
+  {%- endif -%}
+{%- endmacro %}
+
+{# A note where the static site (bourbonapi build-static) leaves out a feature. #}
+{% macro static_notice(text) -%}
+  {%- if static_mode -%}
+  <p class="static-notice">Version statique du site : {{ text }}
+    <a href="{{ source_code_url }}#deployment-docker">Héberger BourbonAPI</a> donne accès à toutes les fonctions.</p>
   {%- endif -%}
 {%- endmacro %}
 
@@ -43,7 +54,7 @@
       {% if s.type_code != 'SPO' %}<span class="tag">{{ s.type_code | vote_type }}</span>{% endif %}
       {{ result(s.result) }}
     </div>
-    <a class="scrutin-title" href="/scrutins/{{ s.id }}">{{ s.title | capitalize }}</a>
+    <a class="scrutin-title" href="{{ url('/scrutins/' ~ s.id) }}">{{ s.title | capitalize }}</a>
     {% if s.pour is defined %}
     <div class="scrutin-counts">
       {{ bar(s.pour, s.contre, s.abstentions) }}
@@ -64,8 +75,13 @@
 {%- endmacro %}
 
 {# The seats of a scrutin, read by static/map.js and static/hemicycle.js. Once per page. #}
-{% macro seats_json(seats) -%}
+{# On the static site, the scripts fetch the seats of scrutin_id instead. #}
+{% macro seats_json(seats, scrutin_id) -%}
+  {%- if static_mode -%}
+  <script type="application/json" class="vote-map-seats" data-id="{{ scrutin_id }}"></script>
+  {%- else -%}
   <script type="application/json" class="vote-map-seats">{{ seats | tojson }}</script>
+  {%- endif -%}
 {%- endmacro %}
 
 {# Map of the circonscriptions, colored by how their deputy voted. Drawn by static/map.js. #}

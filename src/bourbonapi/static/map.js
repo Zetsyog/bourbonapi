@@ -43,12 +43,32 @@
     return c;
   }
 
-  // A deputy's page, in the legislature of the current page.
+  // A page of the site, also on the static site (bourbonapi build-static).
+  function pageUrl(path) {
+    return window.Bourbon ? window.Bourbon.url(path) : path;
+  }
+
+  // A deputy's page, in the legislature of the current page. The static site has one.
   function deputyUrl(id) {
-    const legislature = document.body.dataset.legislature;
     const url = `/deputes/${encodeURIComponent(id)}`;
+    if (window.Bourbon) return pageUrl(url);
+    const legislature = document.body.dataset.legislature;
     return legislature ? `${url}?legislature=${encodeURIComponent(legislature)}` : url;
   }
+
+  // The seats of the page's scrutin: embedded in the page, or on the static site, fetched.
+  // The map page of the static site shows the scrutin of its query string, if any.
+  function loadSeats() {
+    const el = document.querySelector(".vote-map-seats");
+    if (!el) return Promise.resolve([]);
+    if (!window.Bourbon || !el.dataset.id) return Promise.resolve(JSON.parse(el.textContent));
+    const asked = document.querySelector(".map-page") && new URLSearchParams(location.search).get("scrutin");
+    return window.Bourbon.scrutins().then(({ byId }) =>
+      window.Bourbon.seats(byId.has(asked) ? asked : el.dataset.id),
+    );
+  }
+  const seatsReady = loadSeats();
+  seatsReady.catch(() => {});
 
   function esc(value) {
     return String(value ?? "").replace(
@@ -96,7 +116,7 @@
   }
 
   // Draws the map in wrap (a .vote-map-wrap) and returns { update(seats, counts) }.
-  function draw(wrap, geo) {
+  function draw(wrap, geo, seats) {
     const el = wrap.querySelector(".vote-map");
     let byKey = new Map();
     const c = colors();
@@ -202,15 +222,16 @@
       }
     }
 
-    update(JSON.parse(document.querySelector(".vote-map-seats").textContent));
+    // The static site leaves the legend counts to the script.
+    update(seats, window.Bourbon ? window.Bourbon.seatCounts(seats) : undefined);
     return { update };
   }
 
   // Each map's instance, as a promise, for other scripts: await wrap.voteMap.
   for (const wrap of document.querySelectorAll(".vote-map-wrap")) {
     const url = wrap.querySelector(".vote-map").dataset.geo;
-    wrap.voteMap = loadGeometry(url)
-      .then((geo) => draw(wrap, geo))
+    wrap.voteMap = Promise.all([loadGeometry(url), seatsReady])
+      .then(([geo, seats]) => draw(wrap, geo, seats))
       .catch((err) => {
         console.error(err);
         wrap.querySelector(".vote-map").textContent = "La carte n'a pas pu être chargée.";
@@ -219,5 +240,5 @@
     wrap.voteMap.catch(() => {});
   }
 
-  window.VoteMap = { esc, LABELS, place, describe, deputyUrl };
+  window.VoteMap = { esc, LABELS, place, describe, deputyUrl, pageUrl, seats: seatsReady };
 })();

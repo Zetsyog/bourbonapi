@@ -1,6 +1,6 @@
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
 {% extends "base.html" %}
-{% from "_macros.html" import group_badge, pagination %}
+{% from "_macros.html" import group_badge, pagination with context %}
 {% block title %}Députés · {% endblock %}
 {% block content %}
 <h1>Députés</h1>
@@ -21,6 +21,10 @@
   <button>Filtrer</button>
 </form>
 
+{% if static_mode %}
+<div class="static-list" data-kind="deputies" data-current="{{ 1 if current else 0 }}"></div>
+<noscript><p class="muted">Sur la version statique du site, cette liste nécessite JavaScript.</p></noscript>
+{% else %}
 <p class="count">{{ pages.total }} député{{ 's' if pages.total != 1 }} · {{ legislature }}<sup>e</sup> législature</p>
 <table class="deputies-table">
   <thead><tr><th>Nom</th><th>Groupe</th><th>Circonscription</th></tr></thead>
@@ -36,4 +40,5 @@
   </tbody>
 </table>
 {{ pagination(pages) }}
+{% endif %}
 {% endblock %}

@@ -12,7 +12,7 @@ from fastapi.templating import Jinja2Templates
 
 from . import queries
 from .api import Conn
-from .config import DATA_LICENSE, SOURCE
+from .config import DATA_LICENSE, SOURCE, StaticMode
 
 PAGE_SIZE = 50
 
@@ -87,7 +87,27 @@ templates.env.globals["SOURCE"] = SOURCE
 templates.env.globals["MAP_LEGEND"] = MAP_LEGEND
 
 
+def static_mode(request: Request) -> StaticMode | None:
+    """The static site being built, or None when the app serves requests."""
+    return request.app.state.settings.static
+
+
+def static_url(base_url: str, path: str) -> str:
+    """A site path as a link of the static site: "/scrutins?q=x" -> "<base>scrutins/?q=x".
+
+    Pages are folders with an index.html; a path whose last part has a dot is a file.
+    """
+    path, sep, query = path.partition("?")
+    path = path.strip("/")
+    if path and "." not in path.rsplit("/", 1)[-1]:
+        path += "/"
+    return base_url + path + sep + query
+
+
 def available_legislatures(request: Request, conn) -> list[str]:
+    static = static_mode(request)
+    if static:
+        return [static.legislature]
     return queries.legislatures(conn) or list(request.app.state.settings.legislatures)
 
 
@@ -107,12 +127,27 @@ def render(
     available = available_legislatures(request, conn)
     legislature = legislature or available[-1]
     latest = available[-1]
+    static = static_mode(request)
+
+    def url(path: str) -> str:
+        """A link to a page of the site."""
+        return static_url(static.base_url, path) if static else path
+
+    def asset(path: str) -> str:
+        """A file of the static/ folder."""
+        return url(f"/static/{path}") if static else str(request.url_for("static", path=path))
+
+    def group_url(group_id: str) -> str | None:
+        """The page of a group, or None if the static site does not publish it."""
+        if static and group_id not in static.groups:
+            return None
+        return url(f"/groupes/{group_id}")
 
     def with_legislature(path: str) -> str:
         """A link that keeps the legislature of the page, unless it is the latest."""
         if legislature == latest:
-            return path
-        return f"{path}{'&' if '?' in path else '?'}legislature={legislature}"
+            return url(path)
+        return url(f"{path}{'&' if '?' in path else '?'}legislature={legislature}")
 
     return templates.TemplateResponse(
         request,
@@ -123,6 +158,11 @@ def render(
             "legislature": legislature,
             "legislatures": available,
             "leg_url": with_legislature,
+            "url": url,
+            "asset": asset,
+            "group_url": group_url,
+            "static_mode": static is not None,
+            "base_url": static.base_url if static else "/",
             **context,
         },
     )
@@ -170,6 +210,9 @@ def scrutins(
     dossier: str | None = None,
     page: Page = 1,
 ):
+    if static_mode(request):
+        # The list is filtered and paged in the browser, from data/scrutins.json.
+        return render(request, conn, "scrutins.html", legislature)
     total, rows = queries.list_scrutins(
         conn,
         legislature,
@@ -205,6 +248,17 @@ def scrutin(request: Request, conn: Conn, scrutin_id: str):
     data = queries.get_scrutin(conn, scrutin_id)
     if data is None:
         raise HTTPException(404)
+    if static_mode(request):
+        # The seats and the votes of each deputy come from data/scrutins/<id>.json.
+        return render(
+            request,
+            conn,
+            "scrutin.html",
+            data["legislature"],
+            s=data,
+            seats=None,
+            seat_counts=dict.fromkeys(MAP_LEGEND, 0),
+        )
     by_position: dict[str, list] = {p: [] for p in POSITION_LABELS}
     for vote in data["votes"]:
         by_position[vote["position"]].append(vote)
@@ -336,7 +390,18 @@ def deputies(
     page: Page = 1,
 ):
     # In a past legislature, nobody is in office any more: list them all.
-    current = legislature == available_legislatures(request, conn)[-1]
+    latest = (queries.legislatures(conn) or [legislature]) if static_mode(request) else None
+    current = legislature == (latest or available_legislatures(request, conn))[-1]
+    if static_mode(request):
+        # The list is filtered and paged in the browser, from data/people.json.
+        return render(
+            request,
+            conn,
+            "deputies.html",
+            legislature,
+            groups=queries.list_groups(conn, legislature),
+            current=current,
+        )
     total, rows = queries.list_deputies(
         conn,
         legislature,
@@ -374,6 +439,9 @@ def deputy(
     data = queries.get_deputy(conn, deputy_id, legislature)
     if data is None:
         raise HTTPException(404)
+    if static_mode(request):
+        # The votes are filtered and paged in the browser, from data/deputes/<id>.json.
+        return render(request, conn, "deputy.html", data["legislature"], d=data)
     position = position if position in POSITION_LABELS else None
     total, votes = queries.deputy_votes(
         conn,
@@ -445,6 +513,9 @@ def group(request: Request, conn: Conn, group_id: str, page: Page = 1):
     data = queries.get_group(conn, group_id)
     if data is None:
         raise HTTPException(404)
+    if static_mode(request):
+        # The votes are paged in the browser, from data/groupes/<id>.json.
+        return render(request, conn, "group.html", data["legislature"], g=data)
     total, votes = queries.group_votes(
         conn, group_id, limit=PAGE_SIZE, offset=(page - 1) * PAGE_SIZE
     )
@@ -462,3 +533,12 @@ def group(request: Request, conn: Conn, group_id: str, page: Page = 1):
 @router.get("/a-propos")
 def about(request: Request, conn: Conn, legislature: Legislature):
     return render(request, conn, "about.html", legislature)
+
+
+# Pages of the static site only (bourbonapi build-static), mounted by create_app.
+static_router = APIRouter(default_response_class=HTMLResponse, include_in_schema=False)
+
+
+@static_router.get("/404.html")
+def not_found_page(request: Request, conn: Conn):
+    return render(request, conn, "not_found.html")

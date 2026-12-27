@@ -6,7 +6,10 @@
 
   const page = document.querySelector(".map-page");
   if (!page) return;
-  const { esc } = window.VoteMap;
+  const { esc, pageUrl } = window.VoteMap;
+  // On the static site (bourbonapi build-static), the data comes from its JSON files.
+  const staticSite = window.Bourbon;
+  const mapUrl = pageUrl("/carte");
   const form = page.querySelector(".map-filters");
   const list = page.querySelector(".map-list");
   const more = page.querySelector(".map-more");
@@ -72,7 +75,7 @@
     if (!target) return `<span class="step" data-step="${direction}" aria-disabled="true">${label}</span>`;
     return (
       `<a class="step" data-step="${direction}" data-id="${esc(target)}" ` +
-      `href="/carte?${esc(query({ scrutin: target }))}">${label}</a>`
+      `href="${esc(mapUrl)}?${esc(query({ scrutin: target }))}">${label}</a>`
     );
   }
 
@@ -80,7 +83,7 @@
     head.innerHTML =
       `<nav class="map-steps" aria-label="Scrutin précédent ou suivant">` +
       `${stepLink("prev", neighbors.prev, "← Précédent")} ${stepLink("next", neighbors.next, "Suivant →")}</nav>` +
-      `<h2 class="map-title"><a href="/scrutins/${encodeURIComponent(s.id)}">${esc(capitalize(s.title))}</a></h2>` +
+      `<h2 class="map-title"><a href="${esc(pageUrl(`/scrutins/${encodeURIComponent(s.id)}`))}">${esc(capitalize(s.title))}</a></h2>` +
       `<div class="scrutin-meta"><span>${esc(s.date_fr)}</span><span>n° ${s.number}</span>` +
       `<span>${esc(s.type_label)}</span>${resultBadge(s.result)}` +
       `<span>${s.pour} pour · ${s.contre} contre · ${s.abstentions} abstentions</span></div>` +
@@ -91,7 +94,7 @@
     const date = dateFormat.format(new Date(s.date));
     const currentAttr = s.id === current ? ' aria-current="true"' : "";
     return (
-      `<li><a class="map-item" data-id="${esc(s.id)}" href="/carte?${esc(query({ scrutin: s.id }))}"${currentAttr}>` +
+      `<li><a class="map-item" data-id="${esc(s.id)}" href="${esc(mapUrl)}?${esc(query({ scrutin: s.id }))}"${currentAttr}>` +
       `<span class="map-item-meta">${esc(date)} · n° ${s.number} · ${resultBadge(s.result)}</span>` +
       `<span class="map-item-title">${esc(capitalize(s.title))}</span>` +
       `${bar(s.pour, s.contre, s.abstentions)}</a></li>`
@@ -114,9 +117,13 @@
     try {
       let data = cache.get(key);
       if (!data) {
-        const r = await fetch(`/carte/donnees?${key}`, { signal: request.signal });
-        if (!r.ok) throw new Error(`${r.status}`);
-        data = await r.json();
+        if (staticSite) {
+          data = await staticSite.mapData(id, filters);
+        } else {
+          const r = await fetch(`/carte/donnees?${key}`, { signal: request.signal });
+          if (!r.ok) throw new Error(`${r.status}`);
+          data = await r.json();
+        }
         cache.set(key, data);
       }
       const map = await wrap.voteMap;
@@ -128,25 +135,34 @@
       renderHead(data.scrutin);
       highlight();
       document.title = `Carte · ${capitalize(data.scrutin.title)} · BourbonAPI`;
-      if (push) history.pushState({ id: current }, "", `/carte?${key}`);
+      if (push) history.pushState({ id: current }, "", `${mapUrl}?${query({ scrutin: current })}`);
     } catch (err) {
       if (err.name !== "AbortError") {
         console.error(err);
-        window.location.href = `/carte?${key}`; // fall back to a full page load
+        window.location.href = `${mapUrl}?${key}`; // fall back to a full page load
       }
     } finally {
       mapEl.classList.remove("loading");
     }
   }
 
-  async function loadList({ append }) {
-    const params = { limit: pageSize, offset: append ? loaded : 0 };
-    const apiFilters = new URLSearchParams(params);
+  // A page of the scrutins that match the filters: { total, data }.
+  async function fetchList(offset) {
+    if (staticSite) {
+      const rows = await staticSite.filterScrutins(filters);
+      return { total: rows.length, data: rows.slice(offset, offset + pageSize) };
+    }
+    const apiFilters = new URLSearchParams({ limit: pageSize, offset });
     for (const [k, v] of Object.entries(filters)) apiFilters.set(k, v);
     const r = await fetch(`/api/v1/scrutins?${apiFilters}`);
     if (!r.ok) throw new Error(`${r.status}`);
     const body = await r.json();
-    total = body.meta.total;
+    return { total: body.meta.total, data: body.data };
+  }
+
+  async function loadList({ append }) {
+    const body = await fetchList(append ? loaded : 0);
+    total = body.total;
     const html = body.data.map(renderItem).join("");
     if (append) list.insertAdjacentHTML("beforeend", html);
     else list.innerHTML = html;
@@ -192,5 +208,22 @@
     show(params.get("scrutin") || current, { push: false });
   });
 
-  history.replaceState({ id: current }, "", `/carte?${query({ scrutin: current })}`);
+  if (staticSite) {
+    // The static page holds the latest scrutin and no filters: show what the link asks for.
+    const params = new URLSearchParams(window.location.search);
+    for (const name of ["q", "type", "result"]) form.elements[name].value = params.get(name) || "";
+    filters = readFilters();
+    if (Object.keys(filters).length) loadList({ append: false }).catch(console.error);
+    staticSite
+      .scrutins()
+      .then(({ byId }) => {
+        const asked = params.get("scrutin");
+        const id = byId.has(asked) ? asked : current;
+        history.replaceState({ id }, "", `${mapUrl}?${query({ scrutin: id })}`);
+        if (id !== current || Object.keys(filters).length) return show(id, { push: false });
+      })
+      .catch(console.error);
+  } else {
+    history.replaceState({ id: current }, "", `${mapUrl}?${query({ scrutin: current })}`);
+  }
 })();

@@ -5,10 +5,11 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}{% endblock %}BourbonAPI</title>
-  <link rel="stylesheet" href="{{ url_for('static', path='style.css') }}">
+  <link rel="stylesheet" href="{{ asset('style.css') }}">
+  {% if static_mode %}<script defer src="{{ asset('static_site.js') }}"></script>{% endif %}
   {% block head %}{% endblock %}
 </head>
-<body data-legislature="{{ legislature }}">
+<body data-legislature="{{ legislature }}"{% if static_mode %} data-static data-base="{{ base_url }}"{% endif %}>
   <header class="site-header">
     <div class="wrap">
       <a class="brand" href="{{ leg_url('/') }}">BourbonAPI</a>
@@ -17,10 +18,10 @@
         <a href="{{ leg_url('/carte') }}">Carte</a>
         <a href="{{ leg_url('/deputes') }}">Députés</a>
         <a href="{{ leg_url('/groupes') }}">Groupes</a>
-        <a href="/api/docs">API</a>
+        {% if not static_mode %}<a href="/api/docs">API</a>{% endif %}
         <a href="{{ leg_url('/a-propos') }}">À propos</a>
       </nav>
-      {% if legislatures | length > 1 %}
+      {% if legislatures | length > 1 and not static_mode %}
       {# On a page about one scrutin or group, switching goes to the list of the other legislature. #}
       <form class="legislature-picker" action="{% block legislature_action %}{{ request.url.path }}{% endblock %}">
         <select name="legislature" aria-label="Législature" onchange="this.form.submit()">
@@ -33,6 +34,15 @@
       {% endif %}
     </div>
   </header>
+
+  {% if static_mode %}
+  <div class="static-banner">
+    <div class="wrap">
+      Version statique du site : {{ legislature }}<sup>e</sup> législature seulement, sans API,
+      recherche simplifiée. <a href="{{ url('/a-propos') }}#version-statique">En savoir plus</a>
+    </div>
+  </div>
+  {% endif %}
 
   <main class="wrap">
     {% block content %}{% endblock %}

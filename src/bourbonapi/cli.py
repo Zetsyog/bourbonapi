@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Command line: bourbonapi init-db | ingest | export | serve."""
+"""Command line: bourbonapi init-db | ingest | export | build-static | serve."""
 
 import argparse
 import logging
@@ -22,6 +22,18 @@ def main(argv: list[str] | None = None) -> None:
 
     p_export = sub.add_parser("export", help="Export the database as CSV in a zip (ODbL)")
     p_export.add_argument("dest", type=Path, help="Zip file to write")
+
+    p_static = sub.add_parser(
+        "build-static",
+        help="Write the website as static files (one legislature, no API), e.g. for GitHub Pages",
+    )
+    p_static.add_argument("dest", type=Path, help="Folder to write (replaced if it is a build)")
+    p_static.add_argument(
+        "--base-url",
+        default="/",
+        help="Path the site is served under, e.g. /bourbonapi/ for a GitHub Pages project site",
+    )
+    p_static.add_argument("--legislature", help="Legislature to publish (default: the latest one)")
 
     p_serve = sub.add_parser("serve", help="Run the web server")
     p_serve.add_argument("--host", default="127.0.0.1")
@@ -68,6 +80,18 @@ def main(argv: list[str] | None = None) -> None:
 
             written = export(conn, args.dest)
             print(f"Wrote {args.dest} ({', '.join(written)})")
+        elif args.command == "build-static":
+            from .static_site import BuildError, build
+
+            try:
+                done = build(settings, conn, args.dest, args.base_url, args.legislature)
+            except BuildError as err:
+                parser.exit(1, f"bourbonapi build-static: {err}\n")
+            print(
+                f"Wrote {args.dest}: legislature {done['legislature']}, {done['pages']} pages, "
+                f"{done['bytes'] / 1e6:.0f} MB, in {done['seconds']} s "
+                f"(served under {done['base_url']})"
+            )
 
 
 if __name__ == "__main__":

@@ -1,6 +1,6 @@
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
 {% extends "base.html" %}
-{% from "_macros.html" import group_badge, position, result, bar, correction, vote_map, seats_json, hemicycle %}
+{% from "_macros.html" import group_badge, position, result, bar, correction, vote_map, seats_json, hemicycle, static_notice with context %}
 {% block title %}Scrutin n° {{ s.number }} · {% endblock %}
 {% block head %}{% include "_map_head.html" %}{% endblock %}
 {% block legislature_action %}/scrutins{% endblock %}
@@ -49,7 +49,7 @@
   </tbody>
 </table>
 
-{{ seats_json(seats) }}
+{{ seats_json(seats, s.id) }}
 <h2>Hémicycle</h2>
 <p class="muted">Un point par député, les groupes de la gauche vers la droite de l'hémicycle.
   Représentation schématique : les places ne sont pas les sièges réels.</p>
@@ -57,11 +57,15 @@
 
 <h2>Carte</h2>
 <p class="muted">Vote du député de chaque circonscription.
-  <a href="/carte?scrutin={{ s.id | urlencode }}">Voir sur la carte des scrutins</a></p>
-{{ vote_map(seats, seat_counts, url_for('static', path='map/circonscriptions.json')) }}
+  <a href="{{ url('/carte') }}?scrutin={{ s.id | urlencode }}">Voir sur la carte des scrutins</a></p>
+{{ vote_map(seats, seat_counts, asset('map/circonscriptions.json')) }}
 
 <h2>Votes nominatifs</h2>
 <p class="muted">Les députés absents ne figurent pas dans la liste.</p>
+{% if static_mode %}
+<div class="columns static-list" data-kind="scrutin-votes" data-id="{{ s.id }}"></div>
+<noscript><p class="muted">Sur la version statique du site, cette liste nécessite JavaScript.</p></noscript>
+{% else %}
 <div class="columns">
   {% for pos, votes in by_position.items() if votes %}
   <section>
@@ -80,6 +84,11 @@
   </section>
   {% endfor %}
 </div>
+{% endif %}
 
+{% if static_mode %}
+{{ static_notice("les données de ce scrutin ne sont pas disponibles par l'API.") }}
+{% else %}
 <p class="muted">Données : <a href="/api/v1/scrutins/{{ s.id }}">/api/v1/scrutins/{{ s.id }}</a></p>
+{% endif %}
 {% endblock %}

@@ -37,7 +37,7 @@
     même position majoritaire. Seuls les scrutins où chacun des deux groupes a une
     position majoritaire, sans égalité, sont comparés.</li>
 </ul>
-<p>Les indicateurs sont calculés pour chaque législature, à choisir en haut de page.
+<p>Les indicateurs sont calculés pour chaque législature{% if not static_mode %}, à choisir en haut de page{% endif %}.
   Les votes du Congrès, où siègent aussi les sénateurs, ne sont pas inclus.</p>
 
 <h2>Données et licences</h2>
@@ -55,5 +55,23 @@
   base de données dérivée doit être publiée sous la même licence.</p>
 <p>Le logiciel est libre, sous licence AGPL-3.0 : <a href="{{ source_code_url }}">code source</a>.
   Toute version modifiée mise à disposition du public doit publier son code source.</p>
+{% if static_mode %}
+<h2 id="version-statique">Version statique</h2>
+<p>Vous consultez une <strong>version statique</strong> de BourbonAPI : des pages et des
+  fichiers générés une fois par jour à partir des données de l'Assemblée, sans serveur.
+  Par rapport à une instance hébergée, il lui manque :</p>
+<ul>
+  <li><strong>l'API</strong> et sa documentation ;</li>
+  <li><strong>les législatures précédentes</strong> : seule la {{ legislature }}<sup>e</sup> est publiée ;</li>
+  <li><strong>la recherche plein texte</strong> : la recherche par mots-clés cherche simplement
+    les mots dans les titres des scrutins, sans tenir compte de leurs variantes (pluriels,
+    conjugaisons) ;</li>
+  <li><strong>l'affichage sans JavaScript</strong> des listes : les listes de scrutins, de
+    députés et de votes sont construites par le navigateur.</li>
+</ul>
+<p>BourbonAPI est un logiciel libre : pour disposer de toutes ces fonctions, vous pouvez
+  l'héberger vous-même (<a href="{{ source_code_url }}#deployment-docker">instructions de déploiement</a>).</p>
+{% else %}
 <p>Documentation de l'API : <a href="/api/docs">/api/docs</a>.</p>
+{% endif %}
 {% endblock %}

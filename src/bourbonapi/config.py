@@ -56,6 +56,20 @@ def _legislatures_from_env() -> tuple[str, ...]:
 
 
 @dataclass(frozen=True)
+class StaticMode:
+    """The app renders pages for the static site (bourbonapi build-static).
+
+    base_url: where the site is served, with a leading and a trailing slash.
+    legislature: the only legislature published.
+    groups: the ids of the groups that have a page.
+    """
+
+    base_url: str
+    legislature: str
+    groups: frozenset[str] = frozenset()
+
+
+@dataclass(frozen=True)
 class Settings:
     database_url: str = field(
         default_factory=lambda: os.environ.get("DATABASE_URL", "postgresql:///bourbonapi")
@@ -68,6 +82,8 @@ class Settings:
         )
     )
     cache_dir: str = field(default_factory=lambda: os.environ.get("BOURBONAPI_CACHE", "data"))
+    # Set only while build-static renders the pages.
+    static: StaticMode | None = None
 
     @property
     def source_urls(self) -> dict[str, str]:

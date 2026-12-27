@@ -1,0 +1,11 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# The 404 page of the static site (bourbonapi build-static). #}
+{% extends "base.html" %}
+{% block title %}Page introuvable · {% endblock %}
+{% block content %}
+<h1>Page introuvable</h1>
+<p>Cette page n'existe pas sur ce site.
+  {% if static_mode %}La version statique ne publie que la {{ legislature }}<sup>e</sup> législature :
+  les pages des législatures précédentes n'y figurent pas.{% endif %}</p>
+<p><a href="{{ url('/') }}">Retour à l'accueil</a> · <a href="{{ url('/scrutins') }}">Tous les scrutins</a></p>
+{% endblock %}
