@@ -5,11 +5,12 @@
 {% block content %}
 <h1>Scrutins publics</h1>
 {% if dossier_title %}
-<p>Dossier : <strong>{{ dossier_title }}</strong> · <a href="/scrutins">tous les scrutins</a></p>
+<p>Dossier : <strong>{{ dossier_title }}</strong> · <a href="{{ leg_url('/scrutins') }}">tous les scrutins</a></p>
 {% endif %}
 
 <form class="filters">
   {% if dossier %}<input type="hidden" name="dossier" value="{{ dossier }}">{% endif %}
+  {% if legislature != legislatures[-1] %}<input type="hidden" name="legislature" value="{{ legislature }}">{% endif %}
   <input type="search" name="q" value="{{ q }}" placeholder="Mots-clés" aria-label="Mots-clés">
   <select name="type" aria-label="Type de scrutin">
     <option value="">Tous les types</option>
@@ -27,7 +28,7 @@
   <button>Filtrer</button>
 </form>
 
-<p class="count">{{ pages.total }} scrutin{{ 's' if pages.total != 1 }}</p>
+<p class="count">{{ pages.total }} scrutin{{ 's' if pages.total != 1 }} · {{ legislature }}<sup>e</sup> législature</p>
 <ul class="scrutin-list">
   {% for s in scrutins %}{{ scrutin_row(s) }}{% endfor %}
 </ul>

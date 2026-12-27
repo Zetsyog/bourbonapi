@@ -25,6 +25,21 @@ def test_parse_group_keeps_only_groups_of_the_legislature():
     assert groups[0].color == "#123456"
 
 
+def test_parse_reads_several_legislatures():
+    groups = [g for g in (parse_group(doc, {"16", "17"}) for doc in ORGANES) if g]
+    assert [(g.id, g.legislature) for g in groups] == [
+        ("PO10", "17"),
+        ("PO20", "17"),
+        ("PO60", "16"),
+        ("PO70", "16"),
+    ]
+    alice = parse_actor(ACTEURS[0], {"16", "17"})
+    assert [(m.id, m.legislature) for m in alice.mandates] == [("PM1", "17"), ("PM1L16", "16")]
+    assert [m.legislature for m in alice.memberships] == ["17", "16"]
+    assert [m.id for m in parse_actor(ACTEURS[0], "16").mandates] == ["PM1L16"]
+    assert parse_scrutin(SCRUTINS[0]).scrutin.legislature == "17"
+
+
 def test_parse_actor_reads_seats_and_groups():
     actor = parse_actor(ACTEURS[1], "17")
     assert actor.deputy.id == "PA2"

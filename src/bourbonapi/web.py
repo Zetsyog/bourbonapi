@@ -6,7 +6,7 @@ from importlib.resources import files
 from typing import Annotated
 from urllib.parse import urlencode
 
-from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 
@@ -71,6 +71,12 @@ def percent(value) -> str:
     return "—" if value is None else f"{value * 100:.0f} %"
 
 
+def number(value) -> str:
+    """12345 -> "12 345", with a narrow no-break space as in French typography."""
+    return "—" if value is None else f"{value:,}".replace(",", "\u202f")
+
+
+templates.env.filters["number"] = number
 templates.env.filters["date_fr"] = format_date
 templates.env.filters["position"] = lambda p: POSITION_LABELS.get(p, p or "")
 templates.env.filters["cause"] = lambda c: CAUSE_LABELS.get(c, c or "")
@@ -81,13 +87,42 @@ templates.env.globals["SOURCE"] = SOURCE
 templates.env.globals["MAP_LEGEND"] = MAP_LEGEND
 
 
-def render(request: Request, conn, name: str, **context) -> HTMLResponse:
+def available_legislatures(request: Request, conn) -> list[str]:
+    return queries.legislatures(conn) or list(request.app.state.settings.legislatures)
+
+
+def get_legislature(request: Request, conn: Conn, legislature: str | None = None) -> str:
+    """The legislature chosen in the header: the latest one if none or an unknown one."""
+    available = available_legislatures(request, conn)
+    return legislature if legislature in available else available[-1]
+
+
+Legislature = Annotated[str, Depends(get_legislature)]
+
+
+def render(
+    request: Request, conn, name: str, legislature: str | None = None, **context
+) -> HTMLResponse:
+    """Render a page. legislature: the one the page shows, selected in the header."""
+    available = available_legislatures(request, conn)
+    legislature = legislature or available[-1]
+    latest = available[-1]
+
+    def with_legislature(path: str) -> str:
+        """A link that keeps the legislature of the page, unless it is the latest."""
+        if legislature == latest:
+            return path
+        return f"{path}{'&' if '?' in path else '?'}legislature={legislature}"
+
     return templates.TemplateResponse(
         request,
         name,
         {
             "meta": queries.get_meta(conn),
             "source_code_url": request.app.state.settings.source_code_url,
+            "legislature": legislature,
+            "legislatures": available,
+            "leg_url": with_legislature,
             **context,
         },
     )
@@ -116,16 +151,17 @@ router = APIRouter(default_response_class=HTMLResponse, include_in_schema=False)
 
 
 @router.get("/")
-def index(request: Request, conn: Conn):
-    _, latest = queries.list_scrutins(conn, limit=10)
-    _, solemn = queries.list_scrutins(conn, type_code="SPS", limit=5)
-    return render(request, conn, "index.html", latest=latest, solemn=solemn)
+def index(request: Request, conn: Conn, legislature: Legislature):
+    _, latest = queries.list_scrutins(conn, legislature, limit=10)
+    _, solemn = queries.list_scrutins(conn, legislature, type_code="SPS", limit=5)
+    return render(request, conn, "index.html", legislature, latest=latest, solemn=solemn)
 
 
 @router.get("/scrutins")
 def scrutins(
     request: Request,
     conn: Conn,
+    legislature: Legislature,
     q: str | None = None,
     type: str | None = None,
     result: str | None = None,
@@ -136,6 +172,7 @@ def scrutins(
 ):
     total, rows = queries.list_scrutins(
         conn,
+        legislature,
         q=q,
         type_code=type or None,
         result=result or None,
@@ -150,6 +187,7 @@ def scrutins(
         request,
         conn,
         "scrutins.html",
+        legislature,
         scrutins=rows,
         pages=pages(request, total, page),
         q=q or "",
@@ -171,7 +209,13 @@ def scrutin(request: Request, conn: Conn, scrutin_id: str):
     for vote in data["votes"]:
         by_position[vote["position"]].append(vote)
     return render(
-        request, conn, "scrutin.html", s=data, by_position=by_position, **map_context(conn, data)
+        request,
+        conn,
+        "scrutin.html",
+        data["legislature"],
+        s=data,
+        by_position=by_position,
+        **map_context(conn, data),
     )
 
 
@@ -193,12 +237,17 @@ def map_filters(q: str | None, type: str | None, result: str | None) -> dict:
     }
 
 
-def map_scrutin(conn, scrutin_id: str | None, filters: dict) -> dict:
-    """The scrutin shown on the map page, its seats and its previous/next links."""
-    scrutin_id = scrutin_id or queries.latest_scrutin_id(conn)
+def map_scrutin(conn, scrutin_id: str | None, filters: dict, legislature: str) -> dict:
+    """The scrutin shown on the map page, its seats and its previous/next links.
+
+    Without a scrutin, the latest of the legislature. Previous and next stay in the
+    legislature of the scrutin.
+    """
+    scrutin_id = scrutin_id or queries.latest_scrutin_id(conn, legislature)
     s = conn.execute(
         """
-        SELECT id, number, date, type_code, result, title, pour, contre, abstentions, votants
+        SELECT id, legislature, number, date, type_code, result, title,
+               pour, contre, abstentions, votants
         FROM scrutins WHERE id = %s
         """,
         (scrutin_id,),
@@ -210,7 +259,7 @@ def map_scrutin(conn, scrutin_id: str | None, filters: dict) -> dict:
     return {
         "scrutin": s,
         **map_context(conn, s),
-        **queries.scrutin_neighbors(conn, s["id"], **filters),
+        **queries.scrutin_neighbors(conn, s["id"], legislature=s["legislature"], **filters),
     }
 
 
@@ -218,19 +267,22 @@ def map_scrutin(conn, scrutin_id: str | None, filters: dict) -> dict:
 def vote_map_page(
     request: Request,
     conn: Conn,
+    legislature: Legislature,
     scrutin: str | None = None,
     q: str | None = None,
     type: str | None = None,
     result: str | None = None,
 ):
     filters = map_filters(q, type, result)
-    data = map_scrutin(conn, scrutin, filters)
-    total, rows = queries.list_scrutins(conn, **filters, limit=PAGE_SIZE)
+    data = map_scrutin(conn, scrutin, filters, legislature)
+    legislature = data["scrutin"]["legislature"]
+    total, rows = queries.list_scrutins(conn, legislature, **filters, limit=PAGE_SIZE)
     query = {"q": filters["q"], "type": filters["type_code"], "result": filters["result"]}
     return render(
         request,
         conn,
         "map.html",
+        legislature,
         **data,
         s=data["scrutin"],
         scrutins=rows,
@@ -246,13 +298,14 @@ def vote_map_page(
 @router.get("/carte/donnees", response_class=JSONResponse)
 def vote_map_data(
     conn: Conn,
+    legislature: Legislature,
     scrutin: str,
     q: str | None = None,
     type: str | None = None,
     result: str | None = None,
 ):
     """What the map page's script needs to show another scrutin."""
-    data = map_scrutin(conn, scrutin, map_filters(q, type, result))
+    data = map_scrutin(conn, scrutin, map_filters(q, type, result), legislature)
     return {
         "scrutin": data["scrutin"],
         "seats": data["seats"],
@@ -276,16 +329,20 @@ def map_context(conn, scrutin: dict) -> dict:
 def deputies(
     request: Request,
     conn: Conn,
+    legislature: Legislature,
     q: str | None = None,
     group: str | None = None,
     all: bool = False,
     page: Page = 1,
 ):
+    # In a past legislature, nobody is in office any more: list them all.
+    current = legislature == available_legislatures(request, conn)[-1]
     total, rows = queries.list_deputies(
         conn,
+        legislature,
         q=q,
         group_id=group or None,
-        active=None if all else True,
+        active=True if current and not all else None,
         limit=PAGE_SIZE,
         offset=(page - 1) * PAGE_SIZE,
     )
@@ -293,12 +350,14 @@ def deputies(
         request,
         conn,
         "deputies.html",
+        legislature,
         deputies=rows,
         pages=pages(request, total, page),
-        groups=queries.list_groups(conn),
+        groups=queries.list_groups(conn, legislature),
         q=q or "",
         group=group or "",
         all=all,
+        current=current,
     )
 
 
@@ -309,9 +368,10 @@ def deputy(
     deputy_id: str,
     position: str | None = None,
     q: str | None = None,
+    legislature: str | None = None,
     page: Page = 1,
 ):
-    data = queries.get_deputy(conn, deputy_id)
+    data = queries.get_deputy(conn, deputy_id, legislature)
     if data is None:
         raise HTTPException(404)
     position = position if position in POSITION_LABELS else None
@@ -322,11 +382,13 @@ def deputy(
         q=q,
         limit=PAGE_SIZE,
         offset=(page - 1) * PAGE_SIZE,
+        legislature=data["legislature"],
     )
     return render(
         request,
         conn,
         "deputy.html",
+        data["legislature"],
         d=data,
         votes=votes,
         pages=pages(request, total, page),
@@ -336,8 +398,46 @@ def deputy(
 
 
 @router.get("/groupes")
-def groups(request: Request, conn: Conn):
-    return render(request, conn, "groups.html", groups=queries.list_groups(conn))
+def groups(request: Request, conn: Conn, legislature: Legislature):
+    return render(
+        request, conn, "groups.html", legislature, groups=queries.list_groups(conn, legislature)
+    )
+
+
+def agreement_matrix(conn, legislature: str) -> dict:
+    """The groups from left to right, and the rows of the agreement table between them.
+
+    A cell is None on the diagonal, and has a rate of None for two groups that never
+    voted in the same scrutin.
+    """
+    groups = queries.groups_left_to_right(conn, legislature)
+    rows = queries.group_agreement(conn, legislature)
+    pairs = {(r["group"]["id"], r["other"]["id"]): r for r in rows}
+    never = {"compared": 0, "same": 0, "rate": None}
+    return {
+        "groups": groups,
+        "rows": [
+            {
+                "group": a,
+                "cells": [
+                    None if a["id"] == b["id"] else pairs.get((a["id"], b["id"]), never)
+                    for b in groups
+                ],
+            }
+            for a in groups
+        ],
+    }
+
+
+@router.get("/groupes/proximite")
+def group_agreement(request: Request, conn: Conn, legislature: Legislature):
+    return render(
+        request,
+        conn,
+        "group_agreement.html",
+        legislature,
+        **agreement_matrix(conn, legislature),
+    )
 
 
 @router.get("/groupes/{group_id}")
@@ -349,10 +449,16 @@ def group(request: Request, conn: Conn, group_id: str, page: Page = 1):
         conn, group_id, limit=PAGE_SIZE, offset=(page - 1) * PAGE_SIZE
     )
     return render(
-        request, conn, "group.html", g=data, votes=votes, pages=pages(request, total, page)
+        request,
+        conn,
+        "group.html",
+        data["legislature"],
+        g=data,
+        votes=votes,
+        pages=pages(request, total, page),
     )
 
 
 @router.get("/a-propos")
-def about(request: Request, conn: Conn):
-    return render(request, conn, "about.html")
+def about(request: Request, conn: Conn, legislature: Legislature):
+    return render(request, conn, "about.html", legislature)

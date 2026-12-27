@@ -3,17 +3,19 @@
 {% from "_macros.html" import group_badge, position, result, bar, correction, vote_map, seats_json, hemicycle %}
 {% block title %}Scrutin n° {{ s.number }} · {% endblock %}
 {% block head %}{% include "_map_head.html" %}{% endblock %}
+{% block legislature_action %}/scrutins{% endblock %}
 {% block content %}
-<p class="breadcrumb"><a href="/scrutins">Scrutins</a> › n° {{ s.number }}</p>
+<p class="breadcrumb"><a href="{{ leg_url('/scrutins') }}">Scrutins</a> › n° {{ s.number }}</p>
 <h1>{{ s.title | capitalize }}</h1>
 
 <div class="scrutin-meta">
   <span>{{ s.date | date_fr }}</span>
   <span>{{ s.type_code | vote_type }}</span>
+  {% if s.legislature %}<span>{{ s.legislature }}<sup>e</sup> législature</span>{% endif %}
   {{ result(s.result) }}
 </div>
 {% if s.dossier_title %}
-<p>Dossier : <a href="/scrutins?dossier={{ s.dossier_id | urlencode }}">{{ s.dossier_title }}</a></p>
+<p>Dossier : <a href="{{ leg_url('/scrutins?dossier=' ~ (s.dossier_id | urlencode)) }}">{{ s.dossier_title }}</a></p>
 {% endif %}
 {% if s.requester %}<p class="muted">Demandé par : {{ s.requester }}</p>{% endif %}
 
@@ -67,7 +69,7 @@
     <ul class="vote-list">
       {% for v in votes %}
       <li>
-        <a href="/deputes/{{ v.deputy.id }}">{{ v.deputy.first_name }} {{ v.deputy.last_name }}</a>
+        <a href="{{ leg_url('/deputes/' ~ v.deputy.id) }}">{{ v.deputy.first_name }} {{ v.deputy.last_name }}</a>
         {{ group_badge(v.group) }}
         {% if v.by_delegation %}<span class="muted" title="Vote par délégation">(délégation)</span>{% endif %}
         {% if v.cause %}<span class="muted">({{ v.cause | cause }})</span>{% endif %}

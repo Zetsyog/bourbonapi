@@ -4,16 +4,21 @@
 {% block title %}Groupes · {% endblock %}
 {% block content %}
 <h1>Groupes politiques</h1>
+<p class="muted">{{ legislature }}<sup>e</sup> législature ·
+  <a href="{{ leg_url('/groupes/proximite') }}">Proximité de vote entre groupes</a></p>
 <table>
-  <thead><tr><th>Groupe</th><th>Membres</th></tr></thead>
+  <thead><tr><th>Groupe</th><th>Membres</th><th>Participation</th></tr></thead>
   <tbody>
     {% for g in groups %}
     <tr>
       <td>{{ group_badge(g) }} <a href="/groupes/{{ g.id }}">{{ g.name }}</a>
-        {% if g.date_end %}<span class="muted">(dissous le {{ g.date_end | date_fr }})</span>{% endif %}</td>
+        {% if g.dissolved %}<span class="muted">(dissous le {{ g.date_end | date_fr }})</span>{% endif %}</td>
       <td>{{ g.members }}</td>
+      <td>{{ g.participation_rate | percent }}</td>
     </tr>
     {% endfor %}
   </tbody>
 </table>
+<p class="muted">Participation : votes exprimés (pour, contre, abstention) des membres du groupe,
+  rapportés à ses sièges lors de chaque scrutin public. Voir <a href="{{ leg_url('/a-propos') }}">À propos</a>.</p>
 {% endblock %}

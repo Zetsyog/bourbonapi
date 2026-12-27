@@ -1,0 +1,58 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{% extends "base.html" %}
+{% from "_macros.html" import group_badge %}
+{% block title %}Proximité de vote entre groupes · {% endblock %}
+{% block content %}
+<p class="breadcrumb"><a href="{{ leg_url('/groupes') }}">Groupes</a> › Proximité de vote</p>
+<h1>Proximité de vote entre groupes</h1>
+<p>Part des scrutins publics de la {{ legislature }}<sup>e</sup> législature où deux groupes
+  ont pris la même position majoritaire (pour, contre ou abstention). Seuls les scrutins
+  où les deux groupes ont une position majoritaire, sans égalité, sont comparés.
+  Les groupes sont rangés de la gauche vers la droite de l'hémicycle.</p>
+
+{% macro heat_class(rate) -%}
+  heat-{{ [(rate * 7) | int, 6] | min }}
+{%- endmacro %}
+
+<div class="heatmap-scroll">
+<table class="heatmap">
+  <caption class="visually-hidden">Taux de votes identiques entre chaque paire de groupes, en pourcentage</caption>
+  <thead>
+    <tr>
+      <td></td>
+      {% for g in groups %}
+      <th scope="col">{{ group_badge(g) }}{% if g.dissolved %}<br><small class="muted">dissous</small>{% endif %}</th>
+      {% endfor %}
+    </tr>
+  </thead>
+  <tbody>
+    {% for row in rows %}
+    <tr>
+      <th scope="row">{{ group_badge(row.group) }}
+        <span class="heatmap-name">{{ row.group.name }}</span>
+        {% if row.group.dissolved %}<small class="muted">(dissous le {{ row.group.date_end | date_fr }})</small>{% endif %}</th>
+      {% for cell in row.cells %}
+      {% set other = groups[loop.index0] %}
+      {% if cell is none %}
+      <td class="heat-self"></td>
+      {% elif cell.rate is none %}
+      <td class="heat-empty" title="Aucun scrutin où les deux groupes ont une position majoritaire">—</td>
+      {% else %}
+      <td class="{{ heat_class(cell.rate) }}"
+          title="{{ row.group.short_name or row.group.name }} et {{ other.short_name or other.name }} : même position dans {{ cell.same | number }} des {{ cell.compared | number }} scrutins comparés">{{ cell.rate | percent }}</td>
+      {% endif %}
+      {% endfor %}
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+</div>
+
+<ul class="map-legend heat-legend" aria-label="Légende">
+  {% for i in range(7) %}
+  <li><span class="swatch heat-{{ i }}"></span> {{ (i * 100 / 7) | round | int }}–{{ ((i + 1) * 100 / 7) | round | int }} %</li>
+  {% endfor %}
+</ul>
+
+<p class="muted">Données : <a href="/api/v1/groups/agreement?legislature={{ legislature }}">/api/v1/groups/agreement?legislature={{ legislature }}</a></p>
+{% endblock %}

@@ -76,6 +76,7 @@ class MandateOut(BaseModel):
     cause_start: str | None
     cause_end: str | None
     hemicycle_seat: int | None = Field(None, description="Seat number in the hemicycle")
+    legislature: str | None
 
 
 class MembershipOut(BaseModel):
@@ -91,13 +92,23 @@ class DeputyStats(BaseModel):
     abstention: int
     non_votant: int
     scrutins_during_mandate: int
-    participation_rate: float | None
+    excused: int = Field(
+        description="Non-votes while presiding the Assemblée or the sitting (not absences)"
+    )
+    participation_rate: float | None = Field(
+        description="Votes cast (pour, contre, abstention) over the scrutins held during the "
+        "mandate, excused non-votes left out"
+    )
     group_agreement_rate: float | None
 
 
 class DeputyDetail(DeputySummary):
+    """The deputy as they were in `legislature`: seat, group and statistics."""
+
     birth_date: date | None
     profession: str | None
+    legislature: str
+    legislatures: list[str] = Field(description="The legislatures in which they held a seat")
     mandates: list[MandateOut]
     groups: list[MembershipOut]
     stats: DeputyStats
@@ -105,6 +116,7 @@ class DeputyDetail(DeputySummary):
 
 class ScrutinSummary(BaseModel):
     id: str
+    legislature: str | None
     number: int
     date: date
     type_code: str
@@ -204,14 +216,65 @@ class GroupOut(BaseModel):
     color: str | None
     date_start: date | None
     date_end: date | None
+    legislature: str | None
+    dissolved: bool = Field(description="Ended before the end of its legislature")
 
 
 class GroupWithCount(GroupOut):
-    members: int
+    members: int = Field(
+        description="Members in office today, or on the day the group was dissolved"
+    )
+    participation_rate: float | None
+
+
+class GroupStats(BaseModel):
+    """Votes of the group's members in the scrutins of its legislature.
+
+    Members presiding the Assemblée or the sitting (`excused`) are not counted as absent.
+    """
+
+    scrutins: int = Field(description="Scrutins held while the group had members")
+    seats: int = Field(description="Seats of the group, added up over the scrutins")
+    voted: int = Field(description="Votes cast (pour, contre, abstention) by its members")
+    excused: int
+    pour: int
+    contre: int
+    abstention: int
+    non_votant: int
+    participation_rate: float | None = Field(description="voted / (seats - excused)")
+    mean_member_participation_rate: float | None = Field(
+        description="Mean of each member's participation while in the group: every member "
+        "weighs the same, however long they stayed"
+    )
+    members_counted: int = Field(description="Members in mean_member_participation_rate")
+
+
+class GroupRefStatus(GroupRef):
+    dissolved: bool = Field(description="Ended before the end of its legislature")
+
+
+class GroupAgreement(BaseModel):
+    """How often the two groups took the same majority position.
+
+    Only scrutins where both groups have a majority position (no tie) are compared.
+    """
+
+    group: GroupRefStatus
+    compared: int
+    same: int
+    rate: float | None
+
+
+class GroupPairAgreement(GroupAgreement):
+    other: GroupRefStatus
 
 
 class GroupDetail(GroupOut):
     members: list[DeputySummary]
+    stats: GroupStats
+    agreement: list[GroupAgreement] = Field(
+        description="The other groups of the legislature, most similar votes first"
+    )
 
 
 class GroupVote(BaseModel):
@@ -229,6 +292,27 @@ def get_conn(request: Request):
 
 
 Conn = Annotated[psycopg.Connection, Depends(get_conn)]
+
+
+def get_legislature(
+    request: Request,
+    conn: Conn,
+    legislature: Annotated[
+        str | None, Query(description="Legislature, e.g. 17. Default: the latest one")
+    ] = None,
+) -> str:
+    available = queries.legislatures(conn) or list(request.app.state.settings.legislatures)
+    if legislature is None:
+        return available[-1]
+    if legislature not in available:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Unknown legislature {legislature}, available: {', '.join(available)}",
+        )
+    return legislature
+
+
+Legislature = Annotated[str, Depends(get_legislature)]
 Limit = Annotated[int, Query(ge=1, le=500)]
 Offset = Annotated[int, Query(ge=0)]
 
@@ -264,19 +348,27 @@ def meta(conn: Conn):
 @router.get("/deputies", response_model=Envelope[list[DeputySummary]], tags=["deputies"])
 def list_deputies(
     conn: Conn,
+    legislature: Legislature,
     q: Annotated[str | None, Query(description="Search by name or department")] = None,
     group: Annotated[str | None, Query(description="Current group id (PO...)")] = None,
     active: Annotated[bool | None, Query(description="Only deputies currently in office")] = None,
     limit: Limit = 50,
     offset: Offset = 0,
 ):
-    total, rows = queries.list_deputies(conn, q, group, active, limit, offset)
+    total, rows = queries.list_deputies(conn, legislature, q, group, active, limit, offset)
     return envelope(conn, rows, total, limit, offset)
 
 
 @router.get("/deputies/{deputy_id}", response_model=Envelope[DeputyDetail], tags=["deputies"])
-def get_deputy(conn: Conn, deputy_id: str):
-    deputy = queries.get_deputy(conn, deputy_id)
+def get_deputy(
+    conn: Conn,
+    deputy_id: str,
+    legislature: Annotated[
+        str | None,
+        Query(description="Default, or if they did not sit in it: the latest one they sat in"),
+    ] = None,
+):
+    deputy = queries.get_deputy(conn, deputy_id, legislature)
     if deputy is None:
         not_found("Deputy")
     return envelope(conn, deputy)
@@ -290,18 +382,35 @@ def deputy_votes(
     deputy_id: str,
     position: Position | None = None,
     q: Annotated[str | None, Query(description="Full-text search in the vote titles")] = None,
+    legislature: Annotated[str | None, Query(description="Default: every legislature")] = None,
     limit: Limit = 50,
     offset: Offset = 0,
 ):
     if conn.execute("SELECT 1 FROM deputies WHERE id = %s", (deputy_id,)).fetchone() is None:
         not_found("Deputy")
-    total, rows = queries.deputy_votes(conn, deputy_id, position, q, limit, offset)
+    total, rows = queries.deputy_votes(conn, deputy_id, position, q, limit, offset, legislature)
     return envelope(conn, rows, total, limit, offset)
 
 
 @router.get("/groups", response_model=Envelope[list[GroupWithCount]], tags=["groups"])
-def list_groups(conn: Conn):
-    return envelope(conn, queries.list_groups(conn))
+def list_groups(conn: Conn, legislature: Legislature):
+    return envelope(conn, queries.list_groups(conn, legislature))
+
+
+@router.get(
+    "/groups/agreement",
+    response_model=Envelope[list[GroupPairAgreement]],
+    tags=["groups"],
+    summary="How often each pair of groups votes the same way",
+)
+def group_agreement(conn: Conn, legislature: Legislature):
+    """One row per ordered pair of groups of the legislature (`group`, `other`).
+
+    `rate` is `same / compared`: the share of scrutins where both groups took the same
+    majority position, among those where both had one (no tie).
+    """
+    rows = queries.group_agreement(conn, legislature)
+    return envelope(conn, rows, total=len(rows))
 
 
 @router.get("/groups/{group_id}", response_model=Envelope[GroupDetail], tags=["groups"])
@@ -310,6 +419,13 @@ def get_group(conn: Conn, group_id: str):
     if group is None:
         not_found("Group")
     return envelope(conn, group)
+
+
+@router.get("/groups/{group_id}/stats", response_model=Envelope[GroupStats], tags=["groups"])
+def group_stats(conn: Conn, group_id: str):
+    if conn.execute("SELECT 1 FROM groups WHERE id = %s", (group_id,)).fetchone() is None:
+        not_found("Group")
+    return envelope(conn, queries.group_stats(conn, group_id))
 
 
 @router.get("/groups/{group_id}/votes", response_model=Envelope[list[GroupVote]], tags=["groups"])
@@ -323,6 +439,7 @@ def group_votes(conn: Conn, group_id: str, limit: Limit = 50, offset: Offset = 0
 @router.get("/scrutins", response_model=Envelope[list[ScrutinSummary]], tags=["scrutins"])
 def list_scrutins(
     conn: Conn,
+    legislature: Legislature,
     q: Annotated[str | None, Query(description="Full-text search, accents ignored")] = None,
     date_from: date | None = None,
     date_to: date | None = None,
@@ -336,7 +453,7 @@ def list_scrutins(
     offset: Offset = 0,
 ):
     total, rows = queries.list_scrutins(
-        conn, q, date_from, date_to, type, result, dossier, limit, offset
+        conn, legislature, q, date_from, date_to, type, result, dossier, limit, offset
     )
     return envelope(conn, rows, total, limit, offset)
 

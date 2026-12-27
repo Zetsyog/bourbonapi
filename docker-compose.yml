@@ -1,13 +1,16 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
 # Production stack: Postgres, the web server and the daily ingest.
-# Put POSTGRES_PASSWORD (and optionally BOURBONAPI_SOURCE_URL, PORT) in .env, then:
+# Put POSTGRES_PASSWORD (and optionally BOURBONAPI_SOURCE_URL, BOURBONAPI_LEGISLATURES, PORT)
+# in .env, then:
 #   docker compose up -d --build
 
 x-app-env: &app-env
   DATABASE_URL: postgresql://bourbonapi:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db/bourbonapi
   # Public link to the source code of this instance, shown in the footer (AGPL section 13).
   BOURBONAPI_SOURCE_URL: ${BOURBONAPI_SOURCE_URL:-https://github.com/Zetsyog/bourbonapi}
+  # Legislatures to load, comma-separated.
+  BOURBONAPI_LEGISLATURES: ${BOURBONAPI_LEGISLATURES:-16,17}
 
 services:
   db:

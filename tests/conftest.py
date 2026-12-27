@@ -20,10 +20,12 @@ def loaded_db(tmp_path_factory) -> str:
         pytest.skip("TEST_DATABASE_URL is not set")
     cache = tmp_path_factory.mktemp("cache")
     write_zips(cache)
-    settings = Settings(database_url=TEST_DATABASE_URL, cache_dir=str(cache))
+    settings = Settings(
+        database_url=TEST_DATABASE_URL, cache_dir=str(cache), legislatures=("16", "17")
+    )
     with connect(TEST_DATABASE_URL) as conn:
         init_db(conn)
-        ingest.run(conn, "17", settings.source_urls, Path(cache), offline=True)
+        ingest.run(conn, settings.legislatures, settings.source_urls, Path(cache), offline=True)
     return TEST_DATABASE_URL
 
 
@@ -33,7 +35,7 @@ def client(loaded_db):
 
     from bourbonapi.app import create_app
 
-    app = create_app(Settings(database_url=loaded_db))
+    app = create_app(Settings(database_url=loaded_db, legislatures=("16", "17")))
     with TestClient(app) as c:
         yield c
 

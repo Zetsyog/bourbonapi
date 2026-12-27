@@ -3,7 +3,7 @@
 {% from "_macros.html" import group_badge, position, result, correction, pagination %}
 {% block title %}{{ d.first_name }} {{ d.last_name }} · {% endblock %}
 {% block content %}
-<p class="breadcrumb"><a href="/deputes">Députés</a> › {{ d.first_name }} {{ d.last_name }}</p>
+<p class="breadcrumb"><a href="{{ leg_url('/deputes') }}">Députés</a> › {{ d.first_name }} {{ d.last_name }}</p>
 <h1>{{ d.first_name }} {{ d.last_name }} {{ group_badge(d.group) }}</h1>
 <p>
   {% if d.active %}Député{{ 'e' if d.civility == 'Mme' }}{% else %}Ancien{{ 'ne' if d.civility == 'Mme' }} député{{ 'e' if d.civility == 'Mme' }}{% endif %}
@@ -12,10 +12,16 @@
   {% if d.group %}Groupe : <a href="/groupes/{{ d.group.id }}">{{ d.group.name }}</a>.{% endif %}
   {% if d.profession %}<span class="muted">{{ d.profession }}</span>{% endif %}
 </p>
+<p class="muted">{{ d.legislature }}<sup>e</sup> législature
+  {%- if d.legislatures | length > 1 %} · aussi député{{ 'e' if d.civility == 'Mme' }} de la
+  {% for l in d.legislatures if l != d.legislature -%}
+  <a href="/deputes/{{ d.id }}?legislature={{ l }}">{{ l }}<sup>e</sup></a>{{ ', ' if not loop.last }}
+  {%- endfor %}{% endif %}</p>
 
 <div class="totals">
   <div><strong>{{ d.stats.participation_rate | percent }}</strong>
-    participation<br><small class="muted">aux {{ d.stats.scrutins_during_mandate }} scrutins publics de son mandat</small></div>
+    participation<br><small class="muted">aux {{ d.stats.scrutins_during_mandate | number }} scrutins publics de son mandat
+    {%- if d.stats.excused %},<br>hors {{ d.stats.excused }} où {{ 'elle' if d.civility == 'Mme' else 'il' }} présidait{% endif %}</small></div>
   <div><strong>{{ d.stats.group_agreement_rate | percent }}</strong>
     même vote que son groupe<br><small class="muted">quand {{ 'elle' if d.civility == 'Mme' else 'il' }} a voté</small></div>
   <div><strong>{{ d.stats.pour }}</strong> pour</div>

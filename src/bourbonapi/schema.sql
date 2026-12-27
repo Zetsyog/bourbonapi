@@ -22,8 +22,11 @@ CREATE TABLE IF NOT EXISTS groups (
     short_name  text,
     color       text,
     date_start  date,
-    date_end    date
+    date_end    date,
+    legislature text
 );
+ALTER TABLE groups ADD COLUMN IF NOT EXISTS legislature text;
+CREATE INDEX IF NOT EXISTS groups_legislature_idx ON groups (legislature);
 
 CREATE TABLE IF NOT EXISTS deputies (
     id          text PRIMARY KEY,          -- PA...
@@ -47,10 +50,13 @@ CREATE TABLE IF NOT EXISTS mandates (
     cause_start     text,
     cause_end       text,
     -- Seat number in the hemicycle (placeHemicycle), the latest known for the mandate.
-    hemicycle_seat  integer
+    hemicycle_seat  integer,
+    legislature     text
 );
 ALTER TABLE mandates ADD COLUMN IF NOT EXISTS hemicycle_seat integer;
+ALTER TABLE mandates ADD COLUMN IF NOT EXISTS legislature text;
 CREATE INDEX IF NOT EXISTS mandates_deputy_idx ON mandates (deputy_id);
+CREATE INDEX IF NOT EXISTS mandates_legislature_idx ON mandates (legislature);
 
 -- Membership of a political group over time.
 CREATE TABLE IF NOT EXISTS group_memberships (
@@ -59,8 +65,10 @@ CREATE TABLE IF NOT EXISTS group_memberships (
     group_id    text NOT NULL REFERENCES groups (id),
     role        text,
     date_start  date NOT NULL,
-    date_end    date
+    date_end    date,
+    legislature text
 );
+ALTER TABLE group_memberships ADD COLUMN IF NOT EXISTS legislature text;
 CREATE INDEX IF NOT EXISTS group_memberships_deputy_idx ON group_memberships (deputy_id);
 CREATE INDEX IF NOT EXISTS group_memberships_group_idx ON group_memberships (group_id);
 
@@ -83,11 +91,14 @@ CREATE TABLE IF NOT EXISTS scrutins (
     contre          integer,
     abstentions     integer,
     non_votants     integer,
+    legislature     text,
     search          tsvector GENERATED ALWAYS AS (
         to_tsvector('fr_unaccent', title || ' ' || coalesce(dossier_title, ''))
     ) STORED
 );
+ALTER TABLE scrutins ADD COLUMN IF NOT EXISTS legislature text;
 CREATE INDEX IF NOT EXISTS scrutins_date_idx ON scrutins (date DESC, number DESC);
+CREATE INDEX IF NOT EXISTS scrutins_legislature_idx ON scrutins (legislature, date DESC, number DESC);
 CREATE INDEX IF NOT EXISTS scrutins_search_idx ON scrutins USING gin (search);
 CREATE INDEX IF NOT EXISTS scrutins_dossier_idx ON scrutins (dossier_id);
 
@@ -116,6 +127,40 @@ CREATE TABLE IF NOT EXISTS vote_corrections (
     intended_position   text NOT NULL,
     kind                text NOT NULL,
     PRIMARY KEY (scrutin_id, deputy_id)
+);
+
+-- Statistics computed at the end of each ingest (see ingest.compute_stats).
+--
+-- How each group voted in each scrutin. seats: members who held a seat that day.
+-- excused: non-voters presiding (PAN, PSE), who are not counted as absent.
+-- majority: the most common of pour, contre, abstention; null on a tie or no votes.
+CREATE TABLE IF NOT EXISTS group_scrutin_stats (
+    scrutin_id  text NOT NULL REFERENCES scrutins (id),
+    group_id    text NOT NULL REFERENCES groups (id),
+    legislature text,
+    seats       integer NOT NULL,
+    pour        integer NOT NULL,
+    contre      integer NOT NULL,
+    abstention  integer NOT NULL,
+    non_votant  integer NOT NULL,
+    excused     integer NOT NULL,
+    majority    text,
+    PRIMARY KEY (scrutin_id, group_id)
+);
+CREATE INDEX IF NOT EXISTS group_scrutin_stats_group_idx ON group_scrutin_stats (group_id);
+CREATE INDEX IF NOT EXISTS group_scrutin_stats_legislature_idx
+    ON group_scrutin_stats (legislature);
+
+-- Each deputy's participation while a member of a group.
+-- scrutins: scrutins held while they sat in the group; voted: pour, contre or abstention.
+CREATE TABLE IF NOT EXISTS group_member_stats (
+    group_id    text NOT NULL REFERENCES groups (id),
+    deputy_id   text NOT NULL REFERENCES deputies (id),
+    legislature text,
+    scrutins    integer NOT NULL,
+    voted       integer NOT NULL,
+    excused     integer NOT NULL,
+    PRIMARY KEY (group_id, deputy_id)
 );
 
 CREATE TABLE IF NOT EXISTS meta (

@@ -46,7 +46,7 @@ The Nix flake provides Python 3.13, uv, Postgres 17 and ruff. Entering the shell
 ```sh
 nix develop          # the flake files must be tracked by git (git add) for this to work
 pg-start             # local Postgres: data in .pgdata/, socket in $XDG_RUNTIME_DIR
-bourbonapi ingest    # download the open data and load it (about a minute)
+bourbonapi ingest    # download the open data and load it (about two minutes)
 bourbonapi serve     # http://127.0.0.1:8000, API docs at /api/docs
 pytest               # tests (use the bourbonapi_test database)
 pg-stop
@@ -67,7 +67,9 @@ The map of the circonscriptions (`src/bourbonapi/static/map/circonscriptions.jso
 
 The screenshots in `docs/screenshots/` are taken by `uv run scripts/screenshots.py` from a running instance with data. It needs Firefox and geckodriver (see the script for options).
 
-Settings (environment variables): `DATABASE_URL`, `BOURBONAPI_SOURCE_URL` (the public link to this instance's source code, shown in the footer, as the AGPL requires) and `BOURBONAPI_CACHE` (download folder, default `data/`).
+Settings (environment variables): `DATABASE_URL`, `BOURBONAPI_SOURCE_URL` (the public link to this instance's source code, shown in the footer, as the AGPL requires), `BOURBONAPI_LEGISLATURES` (the legislatures to load, comma-separated, default `16,17`; the open data has no scrutins file for the 15th at the same address) and `BOURBONAPI_CACHE` (download folder, default `data/`).
+
+Every page and API list shows one legislature at a time, the latest by default; pick another with `?legislature=16` or the selector in the header. Group statistics (participation, and how often two groups take the same majority position) are computed at the end of each ingest: see `/groupes/proximite`, `/api/v1/groups/{id}/stats` and `/api/v1/groups/agreement`. Votes of the Congrès, where the senators vote too, are not loaded.
 
 ## Deployment (Docker)
 

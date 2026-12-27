@@ -15,7 +15,7 @@ NOTICE = """BourbonAPI database export
 
 Exported: {exported_at}
 Source data last updated: {ingested_at}
-Legislature: {legislature}
+Legislatures: {legislatures}
 
 This database is made available under the Open Database License (ODbL) 1.0:
 https://opendatacommons.org/licenses/odbl/1-0/
@@ -54,7 +54,7 @@ def export(conn: psycopg.Connection, dest: Path) -> list[str]:
             NOTICE.format(
                 exported_at=exported_at,
                 ingested_at=meta.get("ingested_at", "unknown"),
-                legislature=meta.get("legislature", "unknown"),
+                legislatures=meta.get("legislatures", "unknown").replace(",", ", "),
             ),
         )
         zf.writestr("LICENSE-DATA.txt", _license_text())
@@ -65,7 +65,8 @@ def export(conn: psycopg.Connection, dest: Path) -> list[str]:
                 if table != "scrutins"
                 else "COPY (SELECT id, number, date, type_code, type_label, result, title, "
                 "requester, dossier_id, dossier_title, votants, exprimes, required, pour, "
-                "contre, abstentions, non_votants FROM scrutins ORDER BY date, number) "
+                "contre, abstentions, non_votants, legislature "
+                "FROM scrutins ORDER BY date, number) "
                 "TO STDOUT WITH (FORMAT csv, HEADER)"
             ) as copy:
                 for chunk in copy:

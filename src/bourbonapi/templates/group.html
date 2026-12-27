@@ -2,19 +2,53 @@
 {% extends "base.html" %}
 {% from "_macros.html" import group_badge, position, result, bar, pagination %}
 {% block title %}{{ g.name }} · {% endblock %}
+{% block legislature_action %}/groupes{% endblock %}
 {% block content %}
-<p class="breadcrumb"><a href="/groupes">Groupes</a> › {{ g.short_name or g.name }}</p>
+<p class="breadcrumb"><a href="{{ leg_url('/groupes') }}">Groupes</a> › {{ g.short_name or g.name }}</p>
 <h1>{{ g.name }} {{ group_badge(g) }}</h1>
+<p class="muted">{{ g.legislature }}<sup>e</sup> législature{% if g.dissolved %} · dissous le {{ g.date_end | date_fr }}{% endif %}</p>
+
+<div class="totals">
+  <div><strong>{{ g.stats.participation_rate | percent }}</strong>
+    participation<br><small class="muted">votes des membres sur leurs sièges,<br>aux {{ g.stats.scrutins | number }} scrutins publics</small></div>
+  <div><strong>{{ g.stats.mean_member_participation_rate | percent }}</strong>
+    participation moyenne<br><small class="muted">des {{ g.stats.members_counted }} membres, chacun compté une fois</small></div>
+  <div><strong>{{ g.stats.pour | number }}</strong> votes pour</div>
+  <div><strong>{{ g.stats.contre | number }}</strong> votes contre</div>
+  <div><strong>{{ g.stats.abstention | number }}</strong> abstentions</div>
+</div>
 
 <details>
   <summary>{{ g.members | length }} membre{{ 's' if g.members | length != 1 }}</summary>
   <ul class="columns-list">
     {% for d in g.members %}
-    <li><a href="/deputes/{{ d.id }}">{{ d.first_name }} {{ d.last_name }}</a>
+    <li><a href="/deputes/{{ d.id }}{% if g.legislature %}?legislature={{ g.legislature }}{% endif %}">{{ d.first_name }} {{ d.last_name }}</a>
       <span class="muted">{{ d.department or '' }}</span></li>
     {% endfor %}
   </ul>
 </details>
+
+{% if g.agreement %}
+<h2>Proximité de vote</h2>
+<p class="muted">Part des scrutins où l'autre groupe a pris la même position majoritaire,
+  parmi ceux où les deux groupes en avaient une.
+  <a href="{{ leg_url('/groupes/proximite') }}">Tous les groupes</a></p>
+<table class="agreement-table">
+  <thead><tr><th>Groupe</th><th>Même position</th><th></th><th>Scrutins comparés</th></tr></thead>
+  <tbody>
+    {% for a in g.agreement %}
+    <tr>
+      <td>{{ group_badge(a.group) }} <span class="muted">{{ a.group.name }}</span>
+        {% if a.group.dissolved %}<small class="muted">(dissous)</small>{% endif %}</td>
+      <td>{{ a.rate | percent }}</td>
+      <td class="bar-cell"><div class="bar meter" role="img" aria-label="{{ a.rate | percent }}">
+        <span style="width: {{ 100 * (a.rate or 0) }}%"></span></div></td>
+      <td>{{ a.compared | number }}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% endif %}
 
 <h2>Votes du groupe</h2>
 <table class="votes-table">

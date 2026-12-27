@@ -54,7 +54,7 @@ def main(argv: list[str] | None = None) -> None:
             init_db(conn)
             data = ingest.run(
                 conn,
-                settings.legislature,
+                settings.legislatures,
                 settings.source_urls,
                 Path(settings.cache_dir),
                 offline=args.offline,

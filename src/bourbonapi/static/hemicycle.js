@@ -5,7 +5,7 @@
 (function () {
   "use strict";
 
-  const { esc, LABELS, place, describe } = window.VoteMap;
+  const { esc, LABELS, place, describe, deputyUrl } = window.VoteMap;
   const SVG = "http://www.w3.org/2000/svg";
   const INNER = 0.4; // inner radius, the outer one being 1
   const POSITIONS = ["pour", "contre", "abstention", "non_votant", "absent"];
@@ -100,7 +100,7 @@
         bySeat.set(id, seat);
         const color = seat.group?.color || NO_GROUP.color;
         return (
-          `<a href="/deputes/${encodeURIComponent(seat.deputy.id)}" tabindex="-1" data-seat="${id}">` +
+          `<a href="${deputyUrl(seat.deputy.id)}" tabindex="-1" data-seat="${id}">` +
           `<circle cx="${p.x.toFixed(4)}" cy="${p.y.toFixed(4)}" r="${dot.toFixed(4)}" ` +
           `class="seat seat-${seat.position}" style="--group-color: ${esc(color)}"/></a>`
         );

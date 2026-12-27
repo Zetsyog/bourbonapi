@@ -85,12 +85,16 @@ def test_deputy_detail_current_group_and_stats(client):
         "abstention": 1,
         "non_votant": 0,
         "scrutins_during_mandate": 3,
+        "excused": 0,
         "participation_rate": 1.0,
         "group_agreement_rate": 1.0,
     }
+    assert (d["legislature"], d["legislatures"]) == ("17", ["17"])
 
-    alice = client.get("/api/v1/deputies/PA1").json()["data"]["stats"]
-    assert alice["participation_rate"] == round(2 / 3, 4)
+    # Presiding the sitting on VT3 does not count as an absence.
+    alice = client.get("/api/v1/deputies/PA1").json()["data"]
+    assert (alice["legislature"], alice["legislatures"]) == ("17", ["16", "17"])
+    assert (alice["stats"]["excused"], alice["stats"]["participation_rate"]) == (1, 1.0)
 
     # Chloé left in January 2025: only the first vote counts towards participation.
     chloe = client.get("/api/v1/deputies/PA3").json()["data"]
@@ -99,14 +103,16 @@ def test_deputy_detail_current_group_and_stats(client):
 
 
 def test_deputy_votes(client):
-    body = client.get("/api/v1/deputies/PA1/votes").json()
+    body = client.get("/api/v1/deputies/PA1/votes?legislature=17").json()
     assert [(v["scrutin"]["id"], v["position"]) for v in body["data"]] == [
         ("VT3", "non_votant"),
         ("VT2", "pour"),
         ("VT1", "pour"),
     ]
+    every = client.get("/api/v1/deputies/PA1/votes").json()["data"]
+    assert [v["scrutin"]["id"] for v in every][-2:] == ["VT16B", "VT16A"]
     assert body["data"][0]["cause"] == "PSE"
-    only_pour = client.get("/api/v1/deputies/PA1/votes?position=pour").json()
+    only_pour = client.get("/api/v1/deputies/PA1/votes?position=pour&legislature=17").json()
     assert only_pour["meta"]["total"] == 2
 
 
@@ -143,6 +149,15 @@ def test_web_pages_render(client):
         "/deputes/PA2?position=pour",
         "/groupes",
         "/groupes/PO10",
+        "/groupes/PO70",
+        "/groupes/proximite",
+        "/groupes/proximite?legislature=16",
+        "/groupes?legislature=16",
+        "/deputes?legislature=16",
+        "/deputes/PA1?legislature=16",
+        "/scrutins?legislature=16",
+        "/scrutins/VT16A",
+        "/carte?legislature=16",
         "/a-propos",
     ]:
         r = client.get(path)
@@ -165,7 +180,8 @@ def test_export_contains_licence_and_tables(conn, tmp_path):
         assert "ODC Open Database License" in zf.read("LICENSE-DATA.txt").decode()
         votes = zf.read("votes.csv").decode().splitlines()
         assert votes[0].startswith("scrutin_id,deputy_id,group_id,position")
-        assert len(votes) == 1 + 7
+        assert len(votes) == 1 + 7 + 4
+        assert "Legislatures: 16, 17" in zf.read("README.txt").decode()
 
 
 def test_scrutin_circonscriptions(client):
@@ -202,11 +218,12 @@ def test_seat_holder_who_did_not_vote_is_absent(conn):
         )
         conn.execute(
             "INSERT INTO mandates (id, deputy_id, date_start, department, department_code,"
-            " constituency) VALUES ('PM5', 'PA5', '2025-01-16', 'Corse-du-Sud', '2A', 1)"
+            " constituency, legislature)"
+            " VALUES ('PM5', 'PA5', '2025-01-16', 'Corse-du-Sud', '2A', 1, '17')"
         )
         conn.execute(
-            "INSERT INTO group_memberships (id, deputy_id, group_id, date_start)"
-            " VALUES ('PM51', 'PA5', 'PO10', '2025-01-16')"
+            "INSERT INTO group_memberships (id, deputy_id, group_id, date_start, legislature)"
+            " VALUES ('PM51', 'PA5', 'PO10', '2025-01-16', '17')"
         )
         seat = {s["key"]: s for s in queries.scrutin_seats(conn, "VT2")}["2A-01"]
         assert seat["deputy"]["id"] == "PA5"
@@ -267,3 +284,136 @@ def test_scrutin_and_map_pages_show_the_hemicycle(client):
         assert 'class="hemicycle-wrap"' in html
         assert html.count('class="vote-map-seats"') == 1
         assert '"hemicycle_seat": 12' in html
+
+
+def test_legislature_parameter(client):
+    assert client.get("/api/v1/scrutins").json()["meta"]["total"] == 3  # the latest
+    l16 = client.get("/api/v1/scrutins?legislature=16").json()["data"]
+    assert [(s["id"], s["legislature"]) for s in l16] == [("VT16B", "16"), ("VT16A", "16")]
+    assert client.get("/api/v1/scrutins?legislature=15").status_code == 422
+
+    assert {g["id"] for g in client.get("/api/v1/groups?legislature=16").json()["data"]} == {
+        "PO60",
+        "PO70",
+    }
+    deputies = client.get("/api/v1/deputies?legislature=16").json()["data"]
+    assert {d["id"]: d["group"]["id"] for d in deputies} == {
+        "PA1": "PO60",
+        "PA4": "PO70",
+        "PA6": "PO70",
+    }
+
+    # A deputy's page in another legislature: seat, group and statistics of that one.
+    alice = client.get("/api/v1/deputies/PA1?legislature=16").json()["data"]
+    assert (alice["legislature"], alice["group"]["id"], alice["active"]) == ("16", "PO60", False)
+    assert (alice["stats"]["pour"], alice["stats"]["contre"]) == (1, 1)
+    assert alice["stats"]["participation_rate"] == 1.0
+    # Denise did not sit in the 17th: her own latest legislature.
+    assert client.get("/api/v1/deputies/PA4").json()["data"]["legislature"] == "16"
+
+
+def test_web_pages_follow_the_legislature(client):
+    html = client.get("/scrutins?legislature=16").text
+    assert "VT16A" in html and "VT3" not in html
+    assert '<option value="16" selected>' in html
+    assert 'href="/deputes?legislature=16"' in html  # the menu keeps the legislature
+    # A scrutin of the 16th selects it, and links to deputies in it.
+    html = client.get("/scrutins/VT16A").text
+    assert '<option value="16" selected>' in html
+    assert 'href="/deputes/PA1?legislature=16"' in html
+    assert 'name="scrutin" value="VT16B"' in client.get("/carte?legislature=16").text
+    # An unknown legislature falls back to the latest one.
+    assert client.get("/scrutins?legislature=99").status_code == 200
+
+
+def test_group_stats(client):
+    # Groupe A: Alice and Bruno on VT1, Alice alone on VT2 and VT3. Alice presided the
+    # sitting on VT3, which does not count as an absence.
+    stats = client.get("/api/v1/groups/PO10/stats").json()["data"]
+    assert stats == {
+        "scrutins": 3,
+        "seats": 4,
+        "voted": 3,
+        "excused": 1,
+        "pour": 3,
+        "contre": 0,
+        "abstention": 0,
+        "non_votant": 1,
+        "participation_rate": 1.0,
+        "mean_member_participation_rate": 1.0,
+        "members_counted": 2,
+    }
+
+    # Groupe D: Denise votes on VT16A and is absent from VT16B, where Fabien votes.
+    # Seats: 1 + 2, votes: 2. Denise 1 of 2, Fabien 1 of 1: a mean of 0.75.
+    d = client.get("/api/v1/groups/PO70").json()["data"]
+    assert (d["stats"]["seats"], d["stats"]["voted"]) == (3, 2)
+    assert d["stats"]["participation_rate"] == round(2 / 3, 4)
+    assert d["stats"]["mean_member_participation_rate"] == 0.75
+    assert d["legislature"] == "16"
+    # A dissolved group lists the members it had.
+    assert {m["id"] for m in d["members"]} == {"PA4", "PA6"}
+
+    groups = {g["id"]: g for g in client.get("/api/v1/groups?legislature=16").json()["data"]}
+    assert groups["PO70"]["participation_rate"] == round(2 / 3, 4)
+    assert groups["PO70"]["members"] == 2  # on the day it ended
+    # Groups that ended with their legislature were not dissolved.
+    assert not groups["PO70"]["dissolved"]
+    assert client.get("/api/v1/groups/NOPE/stats").status_code == 404
+
+
+def test_group_agreement(client):
+    def pairs(legislature):
+        body = client.get(f"/api/v1/groups/agreement?legislature={legislature}").json()
+        return {
+            (r["group"]["id"], r["other"]["id"]): (r["same"], r["compared"]) for r in body["data"]
+        }
+
+    # VT1: pour against contre; VT2: pour against abstention; VT3: Groupe A has no
+    # majority (its only member presided), so it is not compared.
+    assert pairs(17) == {("PO10", "PO20"): (0, 2), ("PO20", "PO10"): (0, 2)}
+    # VT16A: both pour; VT16B: contre against pour.
+    assert pairs(16) == {("PO60", "PO70"): (1, 2), ("PO70", "PO60"): (1, 2)}
+
+    [row] = client.get("/api/v1/groups/PO60").json()["data"]["agreement"]
+    assert (row["group"]["id"], row["rate"]) == ("PO70", 0.5)
+
+    html = client.get("/groupes/proximite?legislature=16").text
+    assert "50 %" in html and "même position dans 1 des 2 scrutins comparés" in html
+
+
+def test_overlapping_seats_count_once(conn):
+    """A seat taken back after leaving the Government overlaps the first one."""
+    from bourbonapi import ingest
+
+    try:
+        conn.execute(
+            "INSERT INTO deputies (id, first_name, last_name, sort_name)"
+            " VALUES ('PA7', 'Gaël', 'Morel', 'Morel')"
+        )
+        conn.execute(
+            "INSERT INTO mandates (id, deputy_id, date_start, date_end, legislature) VALUES"
+            " ('PM7A', 'PA7', '2024-07-08', '2024-12-31', '17'),"
+            " ('PM7B', 'PA7', '2024-07-08', NULL, '17')"
+        )
+        conn.execute(
+            "INSERT INTO group_memberships (id, deputy_id, group_id, date_start, legislature)"
+            " VALUES ('PM71', 'PA7', 'PO20', '2024-07-18', '17')"
+        )
+        conn.execute("TRUNCATE group_member_stats, group_scrutin_stats")
+        ingest.compute_stats(conn)
+        row = conn.execute(
+            "SELECT scrutins, voted FROM group_member_stats WHERE deputy_id = 'PA7'"
+        ).fetchone()
+        assert (row["scrutins"], row["voted"]) == (3, 0)
+        seats = conn.execute(
+            "SELECT scrutin_id, seats FROM group_scrutin_stats"
+            " WHERE group_id = 'PO20' ORDER BY scrutin_id"
+        ).fetchall()
+        assert [(r["scrutin_id"], r["seats"]) for r in seats] == [
+            ("VT1", 2),
+            ("VT2", 2),
+            ("VT3", 2),
+        ]
+    finally:
+        conn.rollback()

@@ -52,12 +52,13 @@ def scrutin(
     sort="adopté",
     mise_au_point=None,
     dossier=None,
+    legislature="17",
 ):
     return {
         "scrutin": {
             "uid": uid,
             "numero": str(numero),
-            "legislature": "17",
+            "legislature": legislature,
             "dateScrutin": date,
             "typeVote": {"codeTypeVote": type_code, "libelleTypeVote": "scrutin public ordinaire"},
             "sort": {"code": sort, "libelle": "..."},
@@ -128,7 +129,7 @@ def membership(uid, group, start, end=None, legislature="17"):
     }
 
 
-def organe(uid, libelle, abrev, legislature="17", code="GP"):
+def organe(uid, libelle, abrev, legislature="17", code="GP", start="2024-07-18", end=None):
     return {
         "organe": {
             "uid": uid,
@@ -137,7 +138,7 @@ def organe(uid, libelle, abrev, legislature="17", code="GP"):
             "libelleAbrev": abrev,
             "legislature": legislature,
             "couleurAssociee": "#123456",
-            "viMoDe": {"dateDebut": "2024-07-18", "dateFin": None},
+            "viMoDe": {"dateDebut": start, "dateFin": end},
         }
     }
 
@@ -150,6 +151,9 @@ ACTEURS = [
         [
             seat("PM1", "2024-07-08", place="012"),
             membership("PM11", "PO10", "2024-07-18"),
+            # Also a deputy in the 16th legislature.
+            seat("PM1L16", "2022-06-22", "2024-06-09", legislature="16", place="040"),
+            membership("PM11L16", "PO60", "2022-06-28", "2024-06-09", legislature="16"),
         ],
         civ="Mme",
     ),
@@ -173,14 +177,44 @@ ACTEURS = [
         ],
         civ="Mme",
     ),
-    # Only sat in an earlier legislature: must be ignored.
+    # Only sat in a legislature that is not loaded: must be ignored.
     acteur("PA9", "Old", "Timer", [seat("PM9", "2017-06-21", "2022-06-21", legislature="15")]),
+    # 16th legislature only.
+    acteur(
+        "PA4",
+        "Denise",
+        "Roux",
+        [
+            seat("PM4", "2022-06-22", "2024-06-09", legislature="16", num="69", dep="Rhône"),
+            membership("PM41", "PO70", "2022-06-28", "2024-06-09", legislature="16"),
+        ],
+        civ="Mme",
+    ),
+    acteur(
+        "PA6",
+        "Fabien",
+        "Noël",
+        [
+            # Elected in a by-election the day before the second scrutin of the 16th.
+            seat(
+                "PM6",
+                "2023-05-10",
+                "2024-06-09",
+                legislature="16",
+                num="13",
+                dep="Bouches-du-Rhône",
+            ),
+            membership("PM61", "PO70", "2023-05-11", "2024-06-09", legislature="16"),
+        ],
+    ),
 ]
 
 ORGANES = [
     organe("PO10", "Groupe A", "GA"),
     organe("PO20", "Groupe B", "GB"),
     organe("PO99", "Groupe ancien", "OLD", legislature="15"),
+    organe("PO60", "Groupe C", "GC", legislature="16", start="2022-06-28", end="2024-06-09"),
+    organe("PO70", "Groupe D", "GD", legislature="16", start="2022-06-28", end="2024-06-09"),
     organe("PO1", "Assemblée nationale", None, code="ASSEMBLEE"),
 ]
 
@@ -221,6 +255,36 @@ SCRUTINS = [
         sort="rejeté",
     ),
 ]
+# 16th legislature: Denise is absent from the second scrutin, Fabien takes part in it.
+SCRUTINS_16 = [
+    scrutin(
+        "VT16A",
+        1,
+        "2023-05-10",
+        "l'article premier de la proposition de loi",
+        [groupe("PO60", pours=["PA1"]), groupe("PO70", pours=["PA4"])],
+        legislature="16",
+    ),
+    scrutin(
+        "VT16B",
+        2,
+        "2023-05-11",
+        "l'ensemble de la proposition de loi",
+        [groupe("PO60", contres=["PA1"]), groupe("PO70", pours=["PA6"])],
+        legislature="16",
+    ),
+    # A vote of the Congrès, where the senators vote too: not loaded.
+    scrutin(
+        "VTCGR5L16V1",
+        1,
+        "2024-03-04",
+        "le projet de loi constitutionnelle",
+        [groupe("PO60", pours=["PA1"]), groupe("PO777", pours=["PA777"])],
+        type_code="SSG",
+        legislature="16",
+    ),
+]
+
 # Make one vote a non-voter presiding the sitting.
 SCRUTINS[2]["scrutin"]["ventilationVotes"]["organe"]["groupes"]["groupe"][0]["vote"][
     "decompteNominatif"
@@ -231,7 +295,7 @@ SCRUTINS[2]["scrutin"]["ventilationVotes"]["organe"]["groupes"]["groupe"][0]["vo
 
 
 def write_zips(cache_dir: Path) -> None:
-    """Write the fixtures as the two zips the ingest job expects."""
+    """Write the fixtures as the zips the ingest job expects, for legislatures 16 and 17."""
     cache_dir.mkdir(parents=True, exist_ok=True)
     amo = cache_dir / "AMO30_tous_acteurs_tous_mandats_tous_organes_historique.json.zip"
     with zipfile.ZipFile(amo, "w") as zf:
@@ -240,6 +304,7 @@ def write_zips(cache_dir: Path) -> None:
             zf.writestr(f"json/acteur/{uid}.json", json.dumps(doc))
         for doc in ORGANES:
             zf.writestr(f"json/organe/{doc['organe']['uid']}.json", json.dumps(doc))
-    with zipfile.ZipFile(cache_dir / "Scrutins.json.zip", "w") as zf:
-        for doc in SCRUTINS:
-            zf.writestr(f"json/{doc['scrutin']['uid']}.json", json.dumps(doc))
+    for legislature, docs in (("17", SCRUTINS), ("16", SCRUTINS_16)):
+        with zipfile.ZipFile(cache_dir / f"Scrutins-{legislature}.json.zip", "w") as zf:
+            for doc in docs:
+                zf.writestr(f"json/{doc['scrutin']['uid']}.json", json.dumps(doc))

@@ -43,6 +43,13 @@
     return c;
   }
 
+  // A deputy's page, in the legislature of the current page.
+  function deputyUrl(id) {
+    const legislature = document.body.dataset.legislature;
+    const url = `/deputes/${encodeURIComponent(id)}`;
+    return legislature ? `${url}?legislature=${encodeURIComponent(legislature)}` : url;
+  }
+
   function esc(value) {
     return String(value ?? "").replace(
       /[&<>"']/g,
@@ -130,7 +137,7 @@
           mouseout: () => copies.get(key).forEach((x) => layer.resetStyle(x)),
           click: () => {
             const seat = byKey.get(key);
-            if (seat) window.location.href = `/deputes/${encodeURIComponent(seat.deputy.id)}`;
+            if (seat) window.location.href = deputyUrl(seat.deputy.id);
           },
         });
       },
@@ -212,5 +219,5 @@
     wrap.voteMap.catch(() => {});
   }
 
-  window.VoteMap = { esc, LABELS, place, describe };
+  window.VoteMap = { esc, LABELS, place, describe, deputyUrl };
 })();

@@ -7,19 +7,34 @@ from typing import Any
 import psycopg
 
 CAST_VOTES = ("pour", "contre", "abstention")
+# Non-voters who preside (president of the Assemblée, of the sitting): not counted as absent.
+EXCUSED_CAUSES = ("PAN", "PSE")
 
-# A deputy's latest seat and latest group: the open one if any, else the most recent.
+# A deputy's latest seat and latest group in the legislature %(legislature)s: the open
+# one if any, else the most recent.
 _LATEST = """
     seat AS (
         SELECT DISTINCT ON (deputy_id) *
         FROM mandates
+        WHERE legislature = %(legislature)s::text
         ORDER BY deputy_id, (date_end IS NULL) DESC, date_start DESC
     ),
     cur AS (
         SELECT DISTINCT ON (deputy_id) deputy_id, group_id
         FROM group_memberships
+        WHERE legislature = %(legislature)s::text
         ORDER BY deputy_id, (date_end IS NULL) DESC, date_start DESC
     )
+"""
+
+
+# Whether the group {g} ended before its legislature did (every group of a past
+# legislature ends with it).
+_DISSOLVED = """
+    ({g}.date_end IS NOT NULL AND {g}.date_end < (
+        SELECT max(coalesce(o.date_end, 'infinity')) FROM groups o
+        WHERE o.legislature = {g}.legislature
+    ))
 """
 
 
@@ -45,6 +60,17 @@ def get_meta(conn: psycopg.Connection) -> dict[str, str]:
     return {r["key"]: r["value"] for r in conn.execute("SELECT key, value FROM meta")}
 
 
+def legislatures(conn: psycopg.Connection) -> list[str]:
+    """The legislatures in the database, oldest first."""
+    row = conn.execute("SELECT value FROM meta WHERE key = 'legislatures'").fetchone()
+    if row:
+        return sorted(row["value"].split(","), key=int)
+    rows = conn.execute(
+        "SELECT DISTINCT legislature FROM scrutins WHERE legislature IS NOT NULL"
+    ).fetchall()
+    return sorted((r["legislature"] for r in rows), key=int)
+
+
 # Deputies
 
 
@@ -64,6 +90,7 @@ def _deputy_summary(row: dict) -> dict:
 
 def list_deputies(
     conn: psycopg.Connection,
+    legislature: str,
     q: str | None = None,
     group_id: str | None = None,
     active: bool | None = None,
@@ -92,13 +119,43 @@ def list_deputies(
         ORDER BY unaccent(d.sort_name), unaccent(d.first_name)
         LIMIT %(limit)s OFFSET %(offset)s
         """,
-        {"q": q or None, "group_id": group_id, "active": active, "limit": limit, "offset": offset},
+        {
+            "legislature": legislature,
+            "q": q or None,
+            "group_id": group_id,
+            "active": active,
+            "limit": limit,
+            "offset": offset,
+        },
     ).fetchall()
     total, rows = _split_total(rows)
     return total, [_deputy_summary(r) for r in rows]
 
 
-def get_deputy(conn: psycopg.Connection, deputy_id: str) -> dict | None:
+def deputy_legislatures(conn: psycopg.Connection, deputy_id: str) -> list[str]:
+    """The legislatures in which the deputy held a seat, oldest first."""
+    rows = conn.execute(
+        """
+        SELECT DISTINCT legislature FROM mandates
+        WHERE deputy_id = %s AND legislature IS NOT NULL
+        """,
+        (deputy_id,),
+    ).fetchall()
+    return sorted((r["legislature"] for r in rows), key=int)
+
+
+def get_deputy(
+    conn: psycopg.Connection, deputy_id: str, legislature: str | None = None
+) -> dict | None:
+    """A deputy as they were in the legislature: their seat, group and statistics there.
+
+    Without a legislature, or one in which they did not sit, the latest one they sat in.
+    """
+    sat_in = deputy_legislatures(conn, deputy_id)
+    if not sat_in:
+        return None
+    if legislature not in sat_in:
+        legislature = sat_in[-1]
     row = conn.execute(
         f"""
         WITH {_LATEST}
@@ -110,20 +167,22 @@ def get_deputy(conn: psycopg.Connection, deputy_id: str) -> dict | None:
         JOIN seat ON seat.deputy_id = d.id
         LEFT JOIN cur ON cur.deputy_id = d.id
         LEFT JOIN groups g ON g.id = cur.group_id
-        WHERE d.id = %s
+        WHERE d.id = %(id)s
         """,
-        (deputy_id,),
+        {"id": deputy_id, "legislature": legislature},
     ).fetchone()
     if row is None:
         return None
     deputy = _deputy_summary(row)
     deputy["birth_date"] = row["birth_date"]
     deputy["profession"] = row["profession"]
+    deputy["legislature"] = legislature
+    deputy["legislatures"] = sat_in
 
     deputy["mandates"] = conn.execute(
         """
         SELECT id, date_start, date_end, department, department_code, constituency,
-               cause_start, cause_end, hemicycle_seat
+               cause_start, cause_end, hemicycle_seat, legislature
         FROM mandates WHERE deputy_id = %s ORDER BY date_start
         """,
         (deputy_id,),
@@ -149,38 +208,53 @@ def get_deputy(conn: psycopg.Connection, deputy_id: str) -> dict | None:
         for m in memberships
     ]
 
-    deputy["stats"] = deputy_stats(conn, deputy_id)
+    deputy["stats"] = deputy_stats(conn, deputy_id, legislature)
     return deputy
 
 
-def deputy_stats(conn: psycopg.Connection, deputy_id: str) -> dict:
+def deputy_stats(conn: psycopg.Connection, deputy_id: str, legislature: str) -> dict:
+    """The deputy's votes and participation in the scrutins of the legislature."""
+    params = {
+        "id": deputy_id,
+        "legislature": legislature,
+        "cast": list(CAST_VOTES),
+        "excused": list(EXCUSED_CAUSES),
+    }
     counts = conn.execute(
         """
         SELECT count(*) FILTER (WHERE position = 'pour') AS pour,
                count(*) FILTER (WHERE position = 'contre') AS contre,
                count(*) FILTER (WHERE position = 'abstention') AS abstention,
-               count(*) FILTER (WHERE position = 'non_votant') AS non_votant
-        FROM votes WHERE deputy_id = %s
+               count(*) FILTER (WHERE position = 'non_votant') AS non_votant,
+               count(*) FILTER (WHERE position = 'non_votant' AND cause = ANY(%(excused)s))
+                   AS excused
+        FROM votes v JOIN scrutins s ON s.id = v.scrutin_id
+        WHERE v.deputy_id = %(id)s AND s.legislature = %(legislature)s
         """,
-        (deputy_id,),
+        params,
     ).fetchone()
+    excused = counts.pop("excused")
 
     # Public votes held while the deputy held a seat.
     during = conn.execute(
         """
         SELECT count(DISTINCT s.id) AS n
-        FROM scrutins s JOIN mandates m ON m.deputy_id = %s
+        FROM scrutins s JOIN mandates m ON m.deputy_id = %(id)s
+         AND m.legislature = s.legislature
          AND s.date >= m.date_start AND (m.date_end IS NULL OR s.date <= m.date_end)
+        WHERE s.legislature = %(legislature)s
         """,
-        (deputy_id,),
+        params,
     ).fetchone()["n"]
 
     # How often the deputy voted like most of their group, on the same vote.
     agreement = conn.execute(
         """
         WITH mine AS (
-            SELECT scrutin_id, group_id, position FROM votes
-            WHERE deputy_id = %(id)s AND position = ANY(%(cast)s)
+            SELECT v.scrutin_id, v.group_id, v.position
+            FROM votes v JOIN scrutins s ON s.id = v.scrutin_id
+            WHERE v.deputy_id = %(id)s AND v.position = ANY(%(cast)s)
+              AND s.legislature = %(legislature)s
         ),
         majority AS (
             SELECT v.scrutin_id, mode() WITHIN GROUP (ORDER BY v.position) AS position
@@ -192,14 +266,16 @@ def deputy_stats(conn: psycopg.Connection, deputy_id: str) -> dict:
                count(*) AS compared
         FROM mine JOIN majority USING (scrutin_id)
         """,
-        {"id": deputy_id, "cast": list(CAST_VOTES)},
+        params,
     ).fetchone()
 
     cast = counts["pour"] + counts["contre"] + counts["abstention"]
+    expected = during - excused
     return {
         **counts,
         "scrutins_during_mandate": during,
-        "participation_rate": round(cast / during, 4) if during else None,
+        "excused": excused,
+        "participation_rate": round(cast / expected, 4) if expected > 0 else None,
         "group_agreement_rate": (
             round(agreement["same"] / agreement["compared"], 4) if agreement["compared"] else None
         ),
@@ -213,6 +289,7 @@ def deputy_votes(
     q: str | None = None,
     limit: int = 50,
     offset: int = 0,
+    legislature: str | None = None,
 ) -> tuple[int, list[dict]]:
     rows = conn.execute(
         """
@@ -227,10 +304,18 @@ def deputy_votes(
         WHERE v.deputy_id = %(id)s
           AND (%(position)s::text IS NULL OR v.position = %(position)s::text)
           AND (%(q)s::text IS NULL OR s.search @@ websearch_to_tsquery('fr_unaccent', %(q)s::text))
+          AND (%(legislature)s::text IS NULL OR s.legislature = %(legislature)s::text)
         ORDER BY s.date DESC, s.number DESC
         LIMIT %(limit)s OFFSET %(offset)s
         """,
-        {"id": deputy_id, "position": position, "q": q or None, "limit": limit, "offset": offset},
+        {
+            "id": deputy_id,
+            "position": position,
+            "q": q or None,
+            "legislature": legislature,
+            "limit": limit,
+            "offset": offset,
+        },
     ).fetchall()
     total, rows = _split_total(rows)
     return total, [
@@ -264,28 +349,182 @@ def deputy_votes(
 # Groups
 
 
-def list_groups(conn: psycopg.Connection) -> list[dict]:
+def list_groups(conn: psycopg.Connection, legislature: str) -> list[dict]:
+    """The groups of the legislature with their number of members and participation.
+
+    members: deputies in office in the group today, or for a dissolved group, on the
+    day it was dissolved.
+    """
     return conn.execute(
-        """
-        SELECT g.*, count(m.deputy_id) FILTER (
-                   WHERE m.date_end IS NULL AND EXISTS (
-                       SELECT 1 FROM mandates s WHERE s.deputy_id = m.deputy_id
-                       AND s.date_end IS NULL)
-               ) AS members
-        FROM groups g LEFT JOIN group_memberships m ON m.group_id = g.id
-        GROUP BY g.id
-        ORDER BY (g.date_end IS NULL) DESC, members DESC, g.name
-        """
+        f"""
+        WITH counted AS (
+            SELECT g.id, count(DISTINCT m.deputy_id) FILTER (
+                       WHERE CASE
+                           WHEN g.date_end IS NULL THEN m.date_end IS NULL AND EXISTS (
+                               SELECT 1 FROM mandates s WHERE s.deputy_id = m.deputy_id
+                               AND s.date_end IS NULL AND s.legislature = g.legislature)
+                           ELSE m.date_end >= g.date_end
+                       END
+                   ) AS members
+            FROM groups g LEFT JOIN group_memberships m ON m.group_id = g.id
+            WHERE g.legislature = %(legislature)s
+            GROUP BY g.id
+        ),
+        participation AS (
+            SELECT group_id,
+                   sum(pour + contre + abstention) AS voted, sum(seats - excused) AS expected
+            FROM group_scrutin_stats WHERE legislature = %(legislature)s
+            GROUP BY group_id
+        )
+        SELECT g.*, counted.members, {_DISSOLVED.format(g="g")} AS dissolved,
+               CASE WHEN p.expected > 0 THEN round(p.voted::numeric / p.expected, 4)::float
+               END AS participation_rate
+        FROM groups g
+        JOIN counted ON counted.id = g.id
+        LEFT JOIN participation p ON p.group_id = g.id
+        ORDER BY (g.date_end IS NULL) DESC, counted.members DESC, g.name
+        """,
+        {"legislature": legislature},
     ).fetchall()
 
 
 def get_group(conn: psycopg.Connection, group_id: str) -> dict | None:
-    group = conn.execute("SELECT * FROM groups WHERE id = %s", (group_id,)).fetchone()
+    group = conn.execute(
+        f"SELECT g.*, {_DISSOLVED.format(g='g')} AS dissolved FROM groups g WHERE g.id = %s",
+        (group_id,),
+    ).fetchone()
     if group is None:
         return None
-    _, members = list_deputies(conn, group_id=group_id, active=True, limit=1000)
+    # A dissolved group, or one of a past legislature, has no member in office.
+    _, members = list_deputies(
+        conn,
+        group["legislature"],
+        group_id=group_id,
+        active=True if group["date_end"] is None else None,
+        limit=1000,
+    )
     group["members"] = members
+    group["stats"] = group_stats(conn, group_id)
+    group["agreement"] = [
+        {"group": row["other"], **{k: row[k] for k in ("compared", "same", "rate")}}
+        for row in group_agreement(conn, group["legislature"], group_id=group_id)
+    ]
     return group
+
+
+def _rate(part, whole) -> float | None:
+    return round(part / whole, 4) if whole else None
+
+
+def group_stats(conn: psycopg.Connection, group_id: str) -> dict:
+    """Participation and votes of the group's members in the scrutins of its legislature.
+
+    participation_rate: votes cast (pour, contre, abstention) by the members over the
+    seats the group held at each scrutin. mean_member_participation_rate: the mean of
+    each member's own rate while in the group, so every member weighs the same. Members
+    presiding the sitting or the Assemblée are not counted as absent.
+    """
+    totals = conn.execute(
+        """
+        SELECT count(*) AS scrutins,
+               coalesce(sum(seats), 0)::int AS seats,
+               coalesce(sum(excused), 0)::int AS excused,
+               coalesce(sum(pour), 0)::int AS pour,
+               coalesce(sum(contre), 0)::int AS contre,
+               coalesce(sum(abstention), 0)::int AS abstention,
+               coalesce(sum(non_votant), 0)::int AS non_votant
+        FROM group_scrutin_stats WHERE group_id = %s
+        """,
+        (group_id,),
+    ).fetchone()
+    members = conn.execute(
+        """
+        SELECT count(*) AS members,
+               avg(voted::numeric / (scrutins - excused))::float AS mean_rate
+        FROM group_member_stats WHERE group_id = %s AND scrutins > excused
+        """,
+        (group_id,),
+    ).fetchone()
+    voted = totals["pour"] + totals["contre"] + totals["abstention"]
+    return {
+        **totals,
+        "voted": voted,
+        "participation_rate": _rate(voted, totals["seats"] - totals["excused"]),
+        "mean_member_participation_rate": (
+            round(members["mean_rate"], 4) if members["mean_rate"] is not None else None
+        ),
+        "members_counted": members["members"],
+    }
+
+
+def group_agreement(
+    conn: psycopg.Connection, legislature: str, group_id: str | None = None
+) -> list[dict]:
+    """How often two groups of the legislature took the same majority position.
+
+    Only scrutins where both groups have a majority (no tie) are compared. One row per
+    ordered pair (a, b) with a != b; with group_id, only the pairs where a is that group,
+    most similar first.
+    """
+    rows = conn.execute(
+        f"""
+        SELECT ga.id AS a_id, ga.name AS a_name, ga.short_name AS a_short_name,
+               ga.color AS a_color, {_DISSOLVED.format(g="ga")} AS a_dissolved,
+               gb.id AS b_id, gb.name AS b_name, gb.short_name AS b_short_name,
+               gb.color AS b_color, {_DISSOLVED.format(g="gb")} AS b_dissolved,
+               count(*) AS compared,
+               count(*) FILTER (WHERE a.majority = b.majority) AS same
+        FROM group_scrutin_stats a
+        JOIN group_scrutin_stats b ON b.scrutin_id = a.scrutin_id AND b.group_id <> a.group_id
+        JOIN groups ga ON ga.id = a.group_id AND ga.legislature = %(legislature)s
+        JOIN groups gb ON gb.id = b.group_id AND gb.legislature = %(legislature)s
+        WHERE a.legislature = %(legislature)s
+          AND a.majority IS NOT NULL AND b.majority IS NOT NULL
+          AND (%(group_id)s::text IS NULL OR a.group_id = %(group_id)s::text)
+        GROUP BY ga.id, gb.id
+        ORDER BY ga.id,
+                 count(*) FILTER (WHERE a.majority = b.majority)::float / count(*) DESC,
+                 gb.name
+        """,
+        {"legislature": legislature, "group_id": group_id},
+    ).fetchall()
+    return [
+        {
+            "group": {**_group(r, "a_"), "dissolved": r["a_dissolved"]},
+            "other": {**_group(r, "b_"), "dissolved": r["b_dissolved"]},
+            "compared": r["compared"],
+            "same": r["same"],
+            "rate": _rate(r["same"], r["compared"]),
+        }
+        for r in rows
+    ]
+
+
+def groups_left_to_right(conn: psycopg.Connection, legislature: str) -> list[dict]:
+    """The groups of the legislature that took part in its scrutins, from left to right.
+
+    Seat numbers in the hemicycle run from the right (1) to the left, as in
+    static/hemicycle.js; groups without known seats come last.
+    """
+    return conn.execute(
+        f"""
+        WITH seats AS (
+            SELECT gm.group_id,
+                   percentile_cont(0.5) WITHIN GROUP (ORDER BY m.hemicycle_seat) AS median
+            FROM group_member_stats gm
+            JOIN mandates m ON m.deputy_id = gm.deputy_id AND m.legislature = gm.legislature
+            WHERE gm.legislature = %(legislature)s AND m.hemicycle_seat IS NOT NULL
+            GROUP BY gm.group_id
+        )
+        SELECT g.id, g.name, g.short_name, g.color, g.date_start, g.date_end,
+               {_DISSOLVED.format(g="g")} AS dissolved
+        FROM groups g LEFT JOIN seats ON seats.group_id = g.id
+        WHERE g.legislature = %(legislature)s
+          AND EXISTS (SELECT 1 FROM group_scrutin_stats s WHERE s.group_id = g.id)
+        ORDER BY seats.median DESC NULLS LAST, g.name
+        """,
+        {"legislature": legislature},
+    ).fetchall()
 
 
 def group_votes(
@@ -335,6 +574,7 @@ def majority(counts: dict) -> str | None:
 
 SCRUTIN_SUMMARY = (
     "id",
+    "legislature",
     "number",
     "date",
     "type_code",
@@ -350,6 +590,7 @@ SCRUTIN_SUMMARY = (
 
 
 def _scrutin_filters(
+    legislature: str | None = None,
     q: str | None = None,
     date_from: date | None = None,
     date_to: date | None = None,
@@ -365,8 +606,10 @@ def _scrutin_filters(
         AND (%(type_code)s::text IS NULL OR type_code = %(type_code)s::text)
         AND (%(result)s::text IS NULL OR result = %(result)s::text)
         AND (%(dossier_id)s::text IS NULL OR dossier_id = %(dossier_id)s::text)
+        AND (%(legislature)s::text IS NULL OR legislature = %(legislature)s::text)
     """
     params = {
+        "legislature": legislature,
         "q": q or None,
         "date_from": date_from,
         "date_to": date_to,
@@ -379,6 +622,7 @@ def _scrutin_filters(
 
 def list_scrutins(
     conn: psycopg.Connection,
+    legislature: str | None = None,
     q: str | None = None,
     date_from: date | None = None,
     date_to: date | None = None,
@@ -388,7 +632,9 @@ def list_scrutins(
     limit: int = 50,
     offset: int = 0,
 ) -> tuple[int, list[dict]]:
-    where, params = _scrutin_filters(q, date_from, date_to, type_code, result, dossier_id)
+    where, params = _scrutin_filters(
+        legislature, q, date_from, date_to, type_code, result, dossier_id
+    )
     rows = conn.execute(
         f"""
         SELECT {", ".join(SCRUTIN_SUMMARY)}, count(*) OVER () AS total
@@ -402,8 +648,15 @@ def list_scrutins(
     return _split_total(rows)
 
 
-def latest_scrutin_id(conn: psycopg.Connection) -> str | None:
-    row = conn.execute("SELECT id FROM scrutins ORDER BY date DESC, number DESC LIMIT 1").fetchone()
+def latest_scrutin_id(conn: psycopg.Connection, legislature: str | None = None) -> str | None:
+    row = conn.execute(
+        """
+        SELECT id FROM scrutins
+        WHERE %(legislature)s::text IS NULL OR legislature = %(legislature)s::text
+        ORDER BY date DESC, number DESC LIMIT 1
+        """,
+        {"legislature": legislature},
+    ).fetchone()
     return row["id"] if row else None
 
 
@@ -503,7 +756,7 @@ def scrutin_seats(conn: psycopg.Connection, scrutin_id: str) -> list[dict] | Non
         return None
     rows = conn.execute(
         """
-        WITH s AS (SELECT id, date FROM scrutins WHERE id = %s),
+        WITH s AS (SELECT id, date, legislature FROM scrutins WHERE id = %s),
         -- On the day a seat changes hands, both mandates can cover the date: keep the
         -- deputy who voted, else the newer one.
         seat AS (
@@ -514,6 +767,7 @@ def scrutin_seats(conn: psycopg.Connection, scrutin_id: str) -> list[dict] | Non
             CROSS JOIN s
             LEFT JOIN votes v ON v.scrutin_id = s.id AND v.deputy_id = m.deputy_id
             WHERE m.date_start <= s.date AND (m.date_end IS NULL OR m.date_end >= s.date)
+              AND m.legislature = s.legislature
               AND m.department_code IS NOT NULL AND m.constituency IS NOT NULL
             ORDER BY m.department_code, m.constituency,
                      (v.deputy_id IS NOT NULL) DESC, m.date_start DESC

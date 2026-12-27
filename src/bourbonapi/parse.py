@@ -6,7 +6,7 @@ object, and empty values are null. Every function here takes the parsed JSON
 of one file and is pure, so it can be tested without a database.
 """
 
-from collections.abc import Iterable, Iterator
+from collections.abc import Collection, Iterable, Iterator
 from dataclasses import dataclass
 from datetime import date
 from typing import Any
@@ -31,6 +31,7 @@ class Group:
     color: str | None
     date_start: date | None
     date_end: date | None
+    legislature: str | None = None
 
 
 @dataclass(frozen=True)
@@ -56,6 +57,7 @@ class Mandate:
     cause_start: str | None
     cause_end: str | None
     hemicycle_seat: int | None = None
+    legislature: str | None = None
 
 
 @dataclass(frozen=True)
@@ -66,6 +68,7 @@ class GroupMembership:
     role: str | None
     date_start: date
     date_end: date | None
+    legislature: str | None = None
 
 
 @dataclass(frozen=True)
@@ -87,6 +90,7 @@ class Scrutin:
     contre: int | None
     abstentions: int | None
     non_votants: int | None
+    legislature: str | None = None
 
 
 @dataclass(frozen=True)
@@ -159,10 +163,15 @@ def iter_votants(entry: Any) -> Iterator[dict]:
                     yield votant
 
 
-def parse_group(doc: dict, legislature: str) -> Group | None:
-    """A political group of the given legislature, or None for any other organe."""
+def _as_set(legislatures: str | Collection[str]) -> Collection[str]:
+    return {legislatures} if isinstance(legislatures, str) else legislatures
+
+
+def parse_group(doc: dict, legislatures: str | Collection[str]) -> Group | None:
+    """A political group of one of the legislatures, or None for any other organe."""
     organe = doc.get("organe") or {}
-    if organe.get("codeType") != "GP" or text(organe.get("legislature")) != legislature:
+    legislature = text(organe.get("legislature"))
+    if organe.get("codeType") != "GP" or legislature not in _as_set(legislatures):
         return None
     dates = organe.get("viMoDe") or {}
     return Group(
@@ -172,16 +181,18 @@ def parse_group(doc: dict, legislature: str) -> Group | None:
         color=text(organe.get("couleurAssociee")),
         date_start=to_date(dates.get("dateDebut")),
         date_end=to_date(dates.get("dateFin")),
+        legislature=legislature,
     )
 
 
-def parse_actor(doc: dict, legislature: str) -> ActorData | None:
-    """A deputy of the given legislature, or None if the person sat in none of its seats."""
+def parse_actor(doc: dict, legislatures: str | Collection[str]) -> ActorData | None:
+    """A deputy of the legislatures, or None if the person sat in none of their seats."""
+    legislatures = _as_set(legislatures)
     acteur = doc.get("acteur") or {}
     mandats = [
         m
         for m in as_list((acteur.get("mandats") or {}).get("mandat"))
-        if text(m.get("legislature")) == legislature
+        if text(m.get("legislature")) in legislatures
     ]
     seats = [m for m in mandats if m.get("typeOrgane") == "ASSEMBLEE"]
     if not seats:
@@ -217,6 +228,7 @@ def parse_actor(doc: dict, legislature: str) -> ActorData | None:
                 cause_start=text((m.get("election") or {}).get("causeMandat")),
                 cause_end=text((m.get("mandature") or {}).get("causeFin")),
                 hemicycle_seat=to_int((m.get("mandature") or {}).get("placeHemicycle")),
+                legislature=text(m.get("legislature")),
             )
         )
 
@@ -236,6 +248,7 @@ def parse_actor(doc: dict, legislature: str) -> ActorData | None:
                 role=text((m.get("infosQualite") or {}).get("codeQualite")),
                 date_start=start,
                 date_end=to_date(m.get("dateFin")),
+                legislature=text(m.get("legislature")),
             )
         )
 
@@ -269,6 +282,7 @@ def parse_scrutin(doc: dict) -> ScrutinData:
         contre=to_int(decompte.get("contre")),
         abstentions=to_int(decompte.get("abstentions")),
         non_votants=to_int(decompte.get("nonVotants")),
+        legislature=text(s.get("legislature")),
     )
 
     votes: dict[str, Vote] = {}

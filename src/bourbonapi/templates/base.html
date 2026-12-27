@@ -8,18 +8,29 @@
   <link rel="stylesheet" href="{{ url_for('static', path='style.css') }}">
   {% block head %}{% endblock %}
 </head>
-<body>
+<body data-legislature="{{ legislature }}">
   <header class="site-header">
     <div class="wrap">
-      <a class="brand" href="/">BourbonAPI</a>
+      <a class="brand" href="{{ leg_url('/') }}">BourbonAPI</a>
       <nav>
-        <a href="/scrutins">Scrutins</a>
-        <a href="/carte">Carte</a>
-        <a href="/deputes">Députés</a>
-        <a href="/groupes">Groupes</a>
+        <a href="{{ leg_url('/scrutins') }}">Scrutins</a>
+        <a href="{{ leg_url('/carte') }}">Carte</a>
+        <a href="{{ leg_url('/deputes') }}">Députés</a>
+        <a href="{{ leg_url('/groupes') }}">Groupes</a>
         <a href="/api/docs">API</a>
-        <a href="/a-propos">À propos</a>
+        <a href="{{ leg_url('/a-propos') }}">À propos</a>
       </nav>
+      {% if legislatures | length > 1 %}
+      {# On a page about one scrutin or group, switching goes to the list of the other legislature. #}
+      <form class="legislature-picker" action="{% block legislature_action %}{{ request.url.path }}{% endblock %}">
+        <select name="legislature" aria-label="Législature" onchange="this.form.submit()">
+          {% for l in legislatures | reverse %}
+          <option value="{{ l }}" {% if l == legislature %}selected{% endif %}>{{ l }}ᵉ législature</option>
+          {% endfor %}
+        </select>
+        <noscript><button>Afficher</button></noscript>
+      </form>
+      {% endif %}
     </div>
   </header>
 
