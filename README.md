@@ -2,6 +2,8 @@
 
 An open API and website to see how the deputies of the French Assemblée nationale vote.
 
+A static version of the website (latest legislature, no API) is online at **[assemblee.cunebeta.ovh](https://assemblee.cunebeta.ovh/)**.
+
 > **Note:** only *scrutins publics* record how each deputy voted. Most votes
 > in the Assemblée are by show of hands (*à main levée*) and leave no
 > individual record, so they cannot appear here.
@@ -105,9 +107,9 @@ The image works on its own too: `docker build -t bourbonapi .`, then `docker run
 1. starts a throwaway Postgres;
 2. runs `bourbonapi ingest`;
 3. builds the site with `bourbonapi build-static` (the latest legislature only);
-4. deploys it.
+4. deploys it to [assemblee.cunebeta.ovh](https://assemblee.cunebeta.ovh/).
 
-To turn it on, set *Settings → Pages → Build and deployment → Source* to **GitHub Actions**. The site is then at `https://<user>.github.io/<repository>/`. With a custom domain, the workflow builds for the root of the domain on its own.
+To turn it on in a fork, set *Settings → Pages → Build and deployment → Source* to **GitHub Actions**. The site is then at `https://<user>.github.io/<repository>/`. With a custom domain, the workflow builds for the root of the domain on its own.
 
 The static site has no API, no earlier legislatures and a simpler keyword search. Each page that lacks a feature says so. Deploy with Docker for the full version.
 
