@@ -1,6 +1,10 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 from datetime import date
 
+import httpx
+import pytest
+
+from bourbonapi import ingest
 from bourbonapi.ingest import Dataset, _fix_unknown_vote_groups
 from bourbonapi.parse import Group, GroupMembership, Scrutin, Vote
 
@@ -21,3 +25,30 @@ def test_unknown_vote_group_is_taken_from_membership_on_that_day():
     ]
     _fix_unknown_vote_groups(data)
     assert [v.group_id for v in data.votes] == ["PO20", "PO0"]
+
+
+def test_download_retries_after_a_dropped_connection(tmp_path, monkeypatch):
+    calls = []
+
+    def fake_download_once(url, dest):
+        calls.append(url)
+        if len(calls) == 1:
+            raise httpx.RemoteProtocolError("peer closed connection")
+        return "2026-01-01T00:00:00+00:00"
+
+    monkeypatch.setattr(ingest, "_download_once", fake_download_once)
+    monkeypatch.setattr(ingest.time, "sleep", lambda s: None)
+    assert ingest.download("https://example.org/a.zip", tmp_path / "a.zip") == (
+        "2026-01-01T00:00:00+00:00"
+    )
+    assert len(calls) == 2
+
+
+def test_download_gives_up_after_the_last_attempt(tmp_path, monkeypatch):
+    def fake_download_once(url, dest):
+        raise httpx.ReadTimeout("timed out")
+
+    monkeypatch.setattr(ingest, "_download_once", fake_download_once)
+    monkeypatch.setattr(ingest.time, "sleep", lambda s: None)
+    with pytest.raises(httpx.ReadTimeout):
+        ingest.download("https://example.org/a.zip", tmp_path / "a.zip")

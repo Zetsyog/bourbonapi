@@ -8,6 +8,7 @@ written (a few seconds).
 
 import json
 import logging
+import time
 import zipfile
 from collections.abc import Collection, Iterable
 from dataclasses import astuple, dataclass, field, fields, replace
@@ -49,8 +50,37 @@ class Dataset:
     corrections: list[VoteCorrection] = field(default_factory=list)
 
 
+# The server sometimes closes the connection in the middle of a download.
+DOWNLOAD_ATTEMPTS = 4
+DOWNLOAD_RETRY_DELAY = 10  # seconds, doubled after each failed attempt
+
+
 def download(url: str, dest: Path) -> str | None:
-    """Download url to dest. Returns the Last-Modified date as ISO 8601, if any."""
+    """Download url to dest, retrying on network errors.
+
+    Returns the Last-Modified date as ISO 8601, if any.
+    """
+    delay = DOWNLOAD_RETRY_DELAY
+    for attempt in range(1, DOWNLOAD_ATTEMPTS + 1):
+        try:
+            return _download_once(url, dest)
+        except httpx.TransportError as exc:
+            if attempt == DOWNLOAD_ATTEMPTS:
+                raise
+            log.warning(
+                "Download of %s failed (%s), retrying in %d s (attempt %d of %d)",
+                url,
+                exc,
+                delay,
+                attempt + 1,
+                DOWNLOAD_ATTEMPTS,
+            )
+            time.sleep(delay)
+            delay *= 2
+    raise AssertionError("unreachable")
+
+
+def _download_once(url: str, dest: Path) -> str | None:
     dest.parent.mkdir(parents=True, exist_ok=True)
     tmp = dest.with_suffix(dest.suffix + ".part")
     log.info("Downloading %s", url)
