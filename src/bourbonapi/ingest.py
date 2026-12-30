@@ -55,6 +55,10 @@ DOWNLOAD_ATTEMPTS = 4
 DOWNLOAD_RETRY_DELAY = 10  # seconds, doubled after each failed attempt
 
 
+class NotAZipError(Exception):
+    """The server answered with something else than a zip, such as its maintenance page."""
+
+
 def download(url: str, dest: Path) -> str | None:
     """Download url to dest, retrying on network errors.
 
@@ -90,6 +94,14 @@ def _download_once(url: str, dest: Path) -> str | None:
             for chunk in response.iter_bytes():
                 f.write(chunk)
         last_modified = response.headers.get("last-modified")
+        content_type = response.headers.get("content-type", "unknown type")
+    # During maintenance, the site answers every URL with an HTML page and status 200.
+    # Check before replacing dest, to keep the previous download.
+    if not zipfile.is_zipfile(tmp):
+        tmp.unlink()
+        raise NotAZipError(
+            f"{url} returned {content_type} instead of a zip: the site may be under maintenance"
+        )
     tmp.replace(dest)
     if last_modified:
         return parsedate_to_datetime(last_modified).astimezone(UTC).isoformat()

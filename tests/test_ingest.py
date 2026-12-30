@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
+from contextlib import contextmanager
 from datetime import date
 
 import httpx
@@ -52,3 +53,22 @@ def test_download_gives_up_after_the_last_attempt(tmp_path, monkeypatch):
     monkeypatch.setattr(ingest.time, "sleep", lambda s: None)
     with pytest.raises(httpx.ReadTimeout):
         ingest.download("https://example.org/a.zip", tmp_path / "a.zip")
+
+
+def test_download_rejects_a_maintenance_page_and_keeps_the_cached_zip(tmp_path, monkeypatch):
+    # During maintenance the server answers every URL with an HTML page and status 200.
+    @contextmanager
+    def fake_stream(method, url, **kwargs):
+        yield httpx.Response(
+            200,
+            html="<title>Site en cours de maintenance</title>",
+            request=httpx.Request(method, url),
+        )
+
+    monkeypatch.setattr(ingest.httpx, "stream", fake_stream)
+    dest = tmp_path / "a.zip"
+    dest.write_bytes(b"previous download")
+    with pytest.raises(ingest.NotAZipError, match="text/html"):
+        ingest.download("https://example.org/a.zip", dest)
+    assert dest.read_bytes() == b"previous download"
+    assert list(tmp_path.iterdir()) == [dest]
